@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#fbfaf6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Mon suivi">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<title>Mon suivi</title>
+<style>
+/*
+VOICE: calme, encourageant et précis, comme le carnet d'un coach
+IDEA: le mètre ruban de couturière : la progression se lit sur un ruban gradué
+PICTURE: gros chiffre de tendance, ruban jaune gradué avec aiguille vermillon, puis la courbe
+COLOUR and TYPE: blanc chaud, encre presque noire, jaune ruban, aiguille vermillon ; police système de l'iPhone
+LAYOUT: une colonne mobile, onglets collés en bas, pesée au centre en jaune
+*/
+:root{color-scheme:light dark;--bg:#fbfaf6;--card:#ffffff;--ink:#16171a;--mut:#5f6168;--line:#e7e3d8;--tape:#ffcc2e;--tape2:#fff0bf;--tapeInk:#2a2200;--acc:#d9361e;--ok:#1d7a4c;--warn:#9a5600}
+@media (prefers-color-scheme:dark){:root{--bg:#111214;--card:#1b1c1f;--ink:#f2f0ea;--mut:#a6a8ae;--line:#2d2e33;--tape2:#6b5a1c;--acc:#ff6a4d;--ok:#5fd39a;--warn:#f0b35a}}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+button,input,label.btn{touch-action:manipulation}
+.app{max-width:560px;margin:0 auto;min-height:100dvh;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
+main{flex:1;padding:18px max(18px,env(safe-area-inset-right)) 32px max(18px,env(safe-area-inset-left))}
+h1{font-size:30px;line-height:1.1;font-weight:800;margin:4px 0 6px;letter-spacing:-.01em;text-wrap:balance}
+h2{font-size:20px;font-weight:700;margin:30px 0 10px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+h3{font-size:14px;font-weight:600;color:var(--mut);margin:20px 0 6px}
+p{margin:0}
+.note{font-size:14px;color:var(--mut)}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.big{font-size:clamp(64px,20vw,96px);font-weight:800;line-height:.95;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.big small{font-size:22px;font-weight:500;letter-spacing:0;color:var(--mut);margin-left:6px}
+.tape{position:relative;height:50px;border-radius:6px;background:var(--tape2);margin:52px 0 8px}
+.tape .done{position:absolute;inset:0 auto 0 0;background:var(--tape);border-radius:6px 0 0 6px;animation:grow .9s cubic-bezier(.2,.8,.2,1) both}
+.tape::after{content:"";position:absolute;inset:0;border-radius:6px;pointer-events:none;opacity:.7;background:repeating-linear-gradient(90deg,var(--tapeInk) 0 1.5px,transparent 1.5px 10%) top/100% 20px no-repeat,repeating-linear-gradient(90deg,var(--tapeInk) 0 1px,transparent 1px 2%) top/100% 10px no-repeat}
+.needle{position:absolute;top:-10px;bottom:-8px;width:3px;margin-left:-1.5px;background:var(--acc);border-radius:2px}
+.needle span{position:absolute;bottom:100%;left:0;margin-bottom:6px;background:var(--acc);color:#fff;font-weight:700;font-size:15px;padding:3px 9px;border-radius:6px;white-space:nowrap}
+@keyframes grow{from{width:0}}
+.labs{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--mut)}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:18px}
+.cell{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.cell small{display:block;font-size:13px;color:var(--mut);line-height:1.3}
+.cell b{display:block;font-size:clamp(17px,5vw,21px);font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;margin-top:2px}
+.cell i{display:block;font-style:normal;font-size:13px;color:var(--mut);line-height:1.3;margin-top:2px}
+.proj{margin-top:12px;font-size:15px}
+.banner{display:flex;gap:10px;align-items:flex-start;background:var(--tape2);color:var(--ink);border-radius:12px;padding:12px 14px;margin-bottom:16px;font-size:15px}
+.banner p{flex:1}
+.banner button{background:none;border:0;color:var(--ink);font-size:22px;line-height:1;padding:0 4px;cursor:pointer;min-width:32px;min-height:32px}
+.chips{display:flex;gap:4px;flex-wrap:wrap}
+.chips button{min-height:36px;padding:0 11px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-size:14px;cursor:pointer}
+.chips button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.fig{position:relative;height:230px;background:var(--card);border:1px solid var(--line);border-radius:12px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.fig text{fill:var(--mut);font-size:13px;font-family:inherit}
+.fig .gl{stroke:var(--line)}.fig .gol{stroke:var(--ok)}.fig text.got{fill:var(--ok)}
+.fig .dot{fill:var(--mut);opacity:.5}.fig .tr{stroke:var(--acc);fill:none}.fig .lp{fill:var(--acc);stroke:var(--card)}
+.fig .empty{position:absolute;inset:0;display:grid;place-items:center;padding:20px;text-align:center}
+.list{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.row{display:flex;align-items:center;gap:10px;padding:11px 14px;border:0;border-top:1px solid var(--line);width:100%;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;min-height:50px}
+.row:first-child{border-top:0}
+.row .l{flex:1}
+.row .v{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.row .d{min-width:64px;text-align:right;font-size:14px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.row .chev{color:var(--mut);font-size:18px;line-height:1}
+.dn{color:var(--ok)}.up{color:var(--warn)}.nz{color:var(--mut)}
+.more{padding:12px 14px;border-top:1px solid var(--line);background:var(--bg)}
+.spk{width:100%;height:64px;display:block}.spk path{fill:none;stroke:var(--acc);stroke-width:2.5;vector-effect:non-scaling-stroke}
+.hist{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;color:var(--mut);margin-top:8px}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:52px;border-radius:12px;border:0;background:var(--ink);color:var(--bg);font:inherit;font-weight:700;font-size:17px;cursor:pointer;margin-top:12px;padding:0 16px;text-align:center}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.btn.danger{background:transparent;color:var(--acc);border:1px solid currentColor}
+.btn[aria-busy=true]{opacity:.6}
+.link{background:none;border:0;color:var(--ink);text-decoration:underline;font:inherit;font-size:15px;padding:10px 0;cursor:pointer;min-height:44px}
+.btns{display:flex;gap:8px}.btns .btn{flex:1}
+label.f{display:block;font-size:14px;color:var(--mut);margin:18px 0 6px}
+.t{width:100%;min-height:50px;font:inherit;font-size:17px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);-webkit-appearance:none;appearance:none}
+input[type=date].t{display:block;line-height:50px}
+.t[aria-invalid=true]{border-color:var(--acc)}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--line);padding:4px;border-radius:12px}
+.seg button{min-height:44px;border:0;border-radius:9px;background:transparent;font:inherit;font-size:16px;color:var(--ink);cursor:pointer}
+.seg button.on{background:var(--card);font-weight:700}
+.stepper{display:flex;align-items:center;justify-content:center;gap:12px;margin:34px 0 4px}
+.stepper button{flex:none;width:58px;height:58px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:30px;line-height:1;cursor:pointer}
+.stepper input{width:clamp(150px,46vw,200px);text-align:center;font-size:clamp(46px,14vw,60px);font-weight:800;border:0;border-bottom:4px solid var(--tape);border-radius:0;background:transparent;color:var(--ink);font-family:inherit;padding:0;font-variant-numeric:tabular-nums}
+.unit{text-align:center;color:var(--mut);font-size:16px}
+.mrow{display:flex;align-items:center;gap:10px;padding:8px 14px;border-top:1px solid var(--line);min-height:56px}
+.mrow:first-child{border-top:0}
+.mrow label{flex:1;font-size:16px}.mrow label small{display:block;font-size:13px;color:var(--mut)}
+.mrow input{width:100px;text-align:right;min-height:44px}
+.err{color:var(--acc);font-size:14px;min-height:21px;margin:10px 0 0}
+.sum{display:flex;justify-content:space-between;align-items:baseline;gap:10px;background:var(--tape);color:var(--tapeInk);border-radius:12px;padding:14px 16px;margin-top:14px}
+.sum b{font-size:28px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.empty-st{text-align:center;padding:40px 10px}
+.sync-ok{color:var(--ok)}.sync-err{color:var(--acc)}
+nav.tabs{position:sticky;bottom:0;z-index:3;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav.tabs[hidden]{display:none}
+nav.tabs button{background:none;border:0;color:var(--mut);font:inherit;font-size:12px;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0 8px;min-height:58px;cursor:pointer}
+nav.tabs button[aria-current=page]{color:var(--ink);font-weight:700}
+nav.tabs svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+nav.tabs .plus{width:38px;height:38px;margin-top:-4px;border-radius:50%;background:var(--tape);color:var(--tapeInk);display:grid;place-items:center}
+nav.tabs .plus svg{stroke-width:2.4}
+.toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:999px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9;white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis}
+.toast.show{opacity:1}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.tape .done{animation:none}.toast{transition:none}}
+</style>
+</head>
+<body>
+<div class="app">
+<main id="v" aria-live="polite"><p class="note">Chargement…</p></main>
+<nav class="tabs" id="nav" hidden aria-label="Navigation">
+<button data-nav="accueil"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>Accueil</button>
+<button data-nav="pesee"><span class="plus"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span>Pesée</button>
+<button data-nav="mesures"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="8" width="20" height="8" rx="1.5"/><path d="M6 8v3M10 8v4M14 8v3M18 8v4"/></svg>Mesures</button>
+<button data-nav="profil"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Profil</button>
+</nav>
+</div>
+<input type="file" id="imp" accept=".json,.csv,application/json,text/csv,text/plain" hidden>
+<div class="toast" id="toast" role="status"></div>
+<script src="firebase-config.js"></script>
+<script>
+{
+const MS=[
+['cou','Cou','haut'],['epaules','Épaules','haut'],['poitrine','Poitrine','haut'],['sous','Sous-poitrine','haut','f'],
+['brasg','Bras gauche','bras'],['brasd','Bras droit','bras'],['avbrasg','Avant-bras gauche','bras'],['avbrasd','Avant-bras droit','bras'],['poignet','Poignet','bras'],
+['taille','Taille (le plus fin)','tronc'],['nombril','Ventre (au nombril)','tronc'],['hanches','Hanches / fessiers','tronc'],
+['cuisseg','Cuisse gauche','jambes'],['cuissed','Cuisse droite','jambes'],['molletg','Mollet gauche','jambes'],['molletd','Mollet droit','jambes'],['cheville','Cheville','jambes']];
+const GR=[['haut','Haut du corps'],['bras','Bras'],['tronc','Tronc'],['jambes','Jambes']];
+const MKEYS=new Set(MS.map(m=>m[0]));
+const VIEWS=['accueil','pesee','mesures','profil'];
+const DAY=864e5,KEY='suivi-minceur-v1',AKEY='suivi-auth-v1',PKEY='suivi-prefs-v1';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const nf1=new Intl.NumberFormat('fr-FR',{minimumFractionDigits:1,maximumFractionDigits:1});
+const f1=n=>nf1.format(n);
+const r1=n=>Math.round(n*10)/10;
+const sg=n=>{const r=r1(n);return (r>0?'+':r<0?'−':'')+f1(Math.abs(r))};
+const cl=n=>{const r=r1(n);return r<0?'dn':r>0?'up':'nz'};
+const num=s=>{const n=parseFloat(String(s==null?'':s).replace(',','.').trim());return Number.isFinite(n)?n:NaN};
+const pad=n=>String(n).padStart(2,'0');
+const keyOf=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const today=()=>keyOf(new Date());
+const dOf=k=>{const p=k.split('-').map(Number);return new Date(p[0],p[1]-1,p[2])};
+const fmtD=(k,long)=>{const d=dOf(k),o={day:'numeric',month:long?'long':'short'};if(d.getFullYear()!==new Date().getFullYear())o.year='numeric';return d.toLocaleDateString('fr-FR',o)};
+const fmtT=t=>{const d=new Date(t);return keyOf(d)===today()?"aujourd'hui à "+d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}):d.toLocaleDateString('fr-FR',{day:'numeric',month:'long'})};
+const validKey=k=>/^\d{4}-\d{2}-\d{2}$/.test(k||'');
+const viewFromHash=()=>{const h=location.hash.slice(1);return VIEWS.includes(h)?h:'accueil'};
+const lsGet=(k,d)=>{try{const x=JSON.parse(localStorage.getItem(k)||'null');return x==null?d:x}catch(e){return d}};
+const lsSet=(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}};
+
+const S={profile:null,w:{},m:{},updatedAt:0,view:viewFromHash(),range:90,showAll:false,edit:null,draft:null,mform:null,mdraft:null,openM:null,confirm:null,obLogin:false,sync:{state:'idle',at:0}};
+const PREFS=lsGet(PKEY,{});
+let ro=null,tt=null;
+
+/* ---------- Données ---------- */
+function clean(x){const o={profile:null,w:{},m:{},updatedAt:Number(x&&x.updatedAt)||0};if(!x||typeof x!=='object')return o;
+const p=x.profile;if(p&&typeof p==='object'){const q={sex:p.sex==='f'?'f':'h',height:num(p.height),goal:num(p.goal),start:num(p.start)};if(q.height>0&&q.goal>0&&q.start>0)o.profile=q}
+if(x.w&&typeof x.w==='object')for(const k in x.w){const v=num(x.w[k]);if(validKey(k)&&v>0&&v<500)o.w[k]=v}
+if(x.m&&typeof x.m==='object')for(const k in x.m){if(!validKey(k))continue;const s=x.m[k],r={};if(s&&typeof s==='object')for(const mk in s){const v=num(s[mk]);if(MKEYS.has(mk)&&v>0&&v<400)r[mk]=v}if(Object.keys(r).length)o.m[k]=r}
+return o}
+function applyData(x){const c=clean(x);S.profile=c.profile;S.w=c.w;S.m=c.m;S.updatedAt=c.updatedAt}
+const snapshot=()=>({v:1,profile:S.profile,w:S.w,m:S.m,updatedAt:S.updatedAt});
+function writeLocal(){if(!lsSet(KEY,snapshot()))toast('Stockage du téléphone indisponible')}
+function persist(){S.updatedAt=Date.now();writeLocal();scheduleSync()}
+
+const mlist=sex=>MS.filter(m=>!m[3]||m[3]===sex);
+function series(){const ks=Object.keys(S.w).sort();let e=null,pt=0;return ks.map(k=>{const t=+dOf(k),w=S.w[k];if(e===null)e=w;else{const g=Math.max(1,Math.round((t-pt)/DAY));e+=(1-Math.pow(0.9,g))*(w-e)}pt=t;return{k,t,w,tr:e}})}
+function rate(a){if(a.length<2)return null;const L=a[a.length-1],K=a.find(p=>p.t>=L.t-21*DAY);if(!K||K===L)return null;const span=(L.t-K.t)/DAY;if(span<6)return null;return (L.tr-K.tr)/(span/7)}
+const sessions=()=>Object.keys(S.m).sort();
+const mval=key=>sessions().filter(k=>Number.isFinite(S.m[k][key])).map(k=>({k,v:S.m[k][key]}));
+const latest=key=>{const a=mval(key);return a.length?a[a.length-1].v:null};
+function bodyFat(){const P=S.profile,h=P.height,c=latest('cou');if(!c||!h)return null;let v;
+if(P.sex==='f'){const t=latest('taille'),hp=latest('hanches');if(!t||!hp||t+hp-c<=0)return null;v=495/(1.29579-0.35004*Math.log10(t+hp-c)+0.221*Math.log10(h))-450}
+else{const t=latest('nombril')||latest('taille');if(!t||t-c<=0)return null;v=495/(1.0324-0.19077*Math.log10(t-c)+0.15456*Math.log10(h))-450}
+return v>2&&v<70?v:null}
+
+/* ---------- Sauvegarde en ligne (Firebase, API REST) ---------- */
+const CFG=window.FIREBASE_CONFIG||{};
+const HAS_CFG=!!(CFG.apiKey&&CFG.projectId&&!/COLLE|xxx/i.test(CFG.apiKey+CFG.projectId));
+let AUTH=lsGet(AKEY,null);
+const saveAuth=()=>lsSet(AKEY,AUTH);
+async function api(url,body,form){const r=await fetch(url,{method:'POST',headers:{'Content-Type':form?'application/x-www-form-urlencoded':'application/json'},body:form?new URLSearchParams(body):JSON.stringify(body)});
+const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error((j.error&&j.error.message)||('HTTP '+r.status));e.code=(j.error&&j.error.message)||'';throw e}return j}
+const IDT='https://identitytoolkit.googleapis.com/v1/accounts:';
+async function signIn(email,pw,create){const j=await api(IDT+(create?'signUp':'signInWithPassword')+'?key='+encodeURIComponent(CFG.apiKey),{email,password:pw,returnSecureToken:true});
+AUTH={email:j.email||email,uid:j.localId,rt:j.refreshToken,it:j.idToken,exp:Date.now()+Number(j.expiresIn||3600)*1000};saveAuth()}
+async function idToken(){if(AUTH.it&&AUTH.exp-60000>Date.now())return AUTH.it;
+const j=await api('https://securetoken.googleapis.com/v1/token?key='+encodeURIComponent(CFG.apiKey),{grant_type:'refresh_token',refresh_token:AUTH.rt},true);
+AUTH.it=j.id_token;AUTH.rt=j.refresh_token;AUTH.exp=Date.now()+Number(j.expires_in||3600)*1000;saveAuth();return AUTH.it}
+const docUrl=()=>'https://firestore.googleapis.com/v1/projects/'+encodeURIComponent(CFG.projectId)+'/databases/(default)/documents/users/'+encodeURIComponent(AUTH.uid);
+async function pull(){const r=await fetch(docUrl(),{headers:{Authorization:'Bearer '+await idToken()}});
+if(r.status===404){const j=await r.json().catch(()=>({}));if(/database/i.test(j.error&&j.error.message||'')){const e=new Error('nodb');e.code='NODB';throw e}return null}
+if(!r.ok){const e=new Error('pull '+r.status);e.code=r.status===403?'RULES':'HTTP';throw e}
+const j=await r.json(),f=j.fields||{};let d=null;try{d=JSON.parse((f.data&&f.data.stringValue)||'null')}catch(e){}
+if(!d)return null;d.updatedAt=Number(f.updatedAt&&f.updatedAt.integerValue)||Number(d.updatedAt)||0;return d}
+async function push(){const s=snapshot();const r=await fetch(docUrl(),{method:'PATCH',headers:{Authorization:'Bearer '+await idToken(),'Content-Type':'application/json'},body:JSON.stringify({fields:{data:{stringValue:JSON.stringify(s)},updatedAt:{integerValue:String(s.updatedAt)}}})});
+if(!r.ok){const e=new Error('push '+r.status);e.code=r.status===403?'RULES':r.status===404?'NODB':'HTTP';throw e}}
+let syncing=false,again=false,syncT=null;
+function scheduleSync(){if(!HAS_CFG||!AUTH)return;clearTimeout(syncT);syncT=setTimeout(()=>syncNow(false),1500)}
+async function syncNow(merge){if(!HAS_CFG||!AUTH)return;if(syncing){again=true;return}syncing=true;S.sync={state:'busy',at:S.sync.at};showSync();
+try{const rem=await pull();let changed=false;
+if(merge&&rem){const c=clean(rem);S.w={...c.w,...S.w};for(const k in c.m)if(!S.m[k])S.m[k]=c.m[k];S.profile=c.profile||S.profile;S.updatedAt=Date.now();writeLocal();await push();changed=true}
+else if(rem&&rem.updatedAt>S.updatedAt){applyData(rem);writeLocal();changed=true}
+else if((!rem||S.updatedAt>rem.updatedAt)&&(S.profile||Object.keys(S.w).length))await push();
+S.sync={state:'ok',at:Date.now()};if(changed)softRender()}
+catch(e){const c=e.code||'';
+if(/TOKEN_EXPIRED|INVALID_REFRESH_TOKEN|USER_NOT_FOUND|USER_DISABLED|INVALID_ID_TOKEN/.test(c)){AUTH=null;saveAuth();S.sync={state:'idle',at:0};toast('Session expirée : reconnecte-toi');render()}
+else S.sync={state:navigator.onLine===false||e instanceof TypeError?'offline':'err',code:c,at:S.sync.at}}
+syncing=false;showSync();if(again){again=false;syncNow(false)}}
+function syncText(){const s=S.sync;
+if(s.state==='busy')return 'Synchronisation…';
+if(s.state==='ok')return 'Sauvegardé en ligne, '+fmtT(s.at);
+if(s.state==='offline')return 'Hors ligne : la sauvegarde se fera au retour du réseau.';
+if(s.state==='err')return s.code==='RULES'?'Échec : vérifie les règles Firestore (voir le guide).':s.code==='NODB'?'Échec : la base Firestore n\'existe pas encore (voir le guide).':'Échec de la sauvegarde en ligne. Réessaie plus tard.';
+return 'En attente de synchronisation.'}
+function showSync(){const el=$('#syncst');if(el){el.textContent=syncText();el.className='note '+(S.sync.state==='ok'?'sync-ok':S.sync.state==='err'?'sync-err':'')}}
+const AE={EMAIL_EXISTS:'Un compte existe déjà avec cet e-mail : utilise « Se connecter ».',INVALID_LOGIN_CREDENTIALS:'E-mail ou mot de passe incorrect.',INVALID_PASSWORD:'E-mail ou mot de passe incorrect.',EMAIL_NOT_FOUND:'E-mail ou mot de passe incorrect.',INVALID_EMAIL:'Adresse e-mail invalide.',MISSING_PASSWORD:'Entre un mot de passe.',MISSING_EMAIL:'Entre ton adresse e-mail.',TOO_MANY_ATTEMPTS_TRY_LATER:'Trop de tentatives, réessaie plus tard.',OPERATION_NOT_ALLOWED:"La connexion par e-mail n'est pas activée dans Firebase (voir le guide).",CONFIGURATION_NOT_FOUND:"Authentication n'est pas activé dans Firebase (voir le guide)."};
+function authMsg(e){const c=e.code||'';for(const k in AE)if(c.startsWith(k))return AE[k];if(c.startsWith('WEAK_PASSWORD'))return 'Mot de passe trop court : 6 caractères minimum.';if(/API key/i.test(c))return 'Clé API invalide dans firebase-config.js.';if(e instanceof TypeError)return 'Pas de connexion internet.';return 'Connexion impossible ('+c+').'}
+
+/* ---------- Interface ---------- */
+function toast(m){const el=$('#toast');el.textContent=m;el.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>el.classList.remove('show'),2600)}
+function err(sel,m){const el=$(sel);if(el)el.textContent=m}
+function go(v){S.confirm=null;if('#'+v!==location.hash)location.hash=v;else{S.view=v;render()}window.scrollTo(0,0)}
+function softRender(){if(!S.profile||S.view==='accueil'||(S.view==='mesures'&&!S.mform))render()}
+const standalone=()=>window.navigator.standalone===true||(window.matchMedia&&matchMedia('(display-mode: standalone)').matches);
+
+function render(){const v=$('#v'),nav=$('#nav');
+if(!S.profile){nav.hidden=true;v.innerHTML=onboarding();return}
+nav.hidden=false;
+nav.querySelectorAll('button').forEach(b=>{if(b.dataset.nav===S.view)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
+v.innerHTML=({accueil:home,pesee:pesee,mesures:mesures,profil:profil}[S.view]||home)();
+if(ro){ro.disconnect();ro=null}
+const fig=$('#fig');if(fig){ro=new ResizeObserver(()=>drawChart(fig));ro.observe(fig)}
+showSync()}
+
+function seg(id,val){return `<div class="seg" id="${id}" role="group" aria-label="Sexe"><button type="button" data-act="seg" data-v="h" class="${val==='h'?'on':''}" aria-pressed="${val==='h'}">Homme</button><button type="button" data-act="seg" data-v="f" class="${val==='f'?'on':''}" aria-pressed="${val==='f'}">Femme</button></div>`}
+const segVal=sel=>{const b=document.querySelector(sel+' button.on');return b?b.dataset.v:null};
+
+function loginForm(){return `<label class="f" for="aem">E-mail</label><input class="t" id="aem" type="email" autocomplete="username" inputmode="email" autocapitalize="off" placeholder="toi@exemple.fr">
+<label class="f" for="apw">Mot de passe</label><input class="t" id="apw" type="password" autocomplete="current-password" placeholder="6 caractères minimum">
+<p class="err" id="aerr"></p>
+<div class="btns"><button class="btn ghost" data-act="asignup">Créer un compte</button><button class="btn" data-act="alogin">Se connecter</button></div>
+<button class="link" data-act="areset">Mot de passe oublié</button>`}
+
+function installHint(){if(standalone()||PREFS.noInstall)return '';
+return `<div class="banner"><p><b>Installe l'app :</b> dans Safari, touche le bouton Partager puis « Sur l'écran d'accueil ».</p><button data-act="noinstall" aria-label="Masquer">×</button></div>`}
+
+function onboarding(){
+if(S.obLogin)return `<h1>Retrouver mes données</h1><p class="note">Connecte-toi avec le compte de sauvegarde créé sur ton ancien téléphone.</p>${loginForm()}<button class="btn ghost" data-act="obback">Retour</button>`;
+return `${installHint()}<h1>Bienvenue dans ton suivi</h1>
+<p class="note">Quatre infos pour démarrer. Tu pourras tout modifier ensuite dans ton profil.</p>
+<label class="f">Tu es</label>${seg('osex',null)}
+<div class="two"><div><label class="f" for="oh">Ta taille (cm)</label><input class="t" id="oh" inputmode="decimal" placeholder="175"></div>
+<div><label class="f" for="ow">Poids actuel (kg)</label><input class="t" id="ow" inputmode="decimal" placeholder="85,0"></div></div>
+<label class="f" for="og">Ton objectif (kg)</label><input class="t" id="og" inputmode="decimal" placeholder="75,0">
+<p class="err" id="oerr"></p>
+<button class="btn" data-act="obgo">Commencer</button>
+${HAS_CFG?'<button class="link" data-act="oblogin">J\'ai déjà des données sauvegardées</button>':''}
+<p class="note" style="margin-top:14px">Tu peux aussi importer un fichier de sauvegarde : <button class="link" data-act="import">importer</button></p>`}
+
+function backupNudge(){if(AUTH||Object.keys(S.w).length<5)return '';const last=PREFS.lastExport||0;if(Date.now()-last<30*DAY)return '';
+return `<div class="banner"><p>Tes données ne sont que sur ce téléphone. <button class="link" style="padding:0;min-height:0" data-nav="profil">Fais une sauvegarde</button> pour ne rien perdre.</p></div>`}
+
+function home(){const P=S.profile,a=series();
+if(!a.length)return `${installHint()}<div class="empty-st"><h1>Ajoute ta première pesée</h1><p class="note">Ta courbe et tes statistiques apparaîtront ici.</p><button class="btn" data-nav="pesee">Ajouter une pesée</button></div>`;
+const L=a[a.length-1],cur=L.tr,lost=P.start-cur,tot=P.start-P.goal,pct=tot>0?Math.max(0,Math.min(1,lost/tot)):0,rest=cur-P.goal,r=rate(a);
+let proj='';
+if(rest<=0)proj='<p class="proj"><b>Objectif atteint.</b> Bravo, tiens bon sur la durée.</p>';
+else if(r!==null&&r<-0.05){const d=new Date(L.t+rest/-r*7*DAY);proj=`<p class="proj">À ce rythme, objectif vers <b>${d.toLocaleDateString('fr-FR',{month:'long',year:'numeric'})}</b>.</p>`}
+const imc=cur/Math.pow(P.height/100,2),bf=bodyFat(),wk=P.sex==='f'?'taille':'nombril',wv=mval(wk),wd=wv.length>=2?wv[wv.length-1].v-wv[0].v:null;
+const rows=a.slice().reverse(),shown=S.showAll?rows:rows.slice(0,8);
+const list=shown.map(p=>{const i=a.indexOf(p),d=i>0?p.w-a[i-1].w:null;return `<button class="row" data-act="wedit" data-k="${p.k}"><span class="l">${fmtD(p.k,true)}</span><span class="v">${f1(p.w)} kg</span><span class="d ${d===null?'nz':cl(d)}">${d===null?'départ':sg(d)}</span></button>`}).join('');
+const ranges=[[30,'1 m'],[90,'3 m'],[180,'6 m'],[365,'1 an'],[0,'Tout']];
+return `${installHint()}${backupNudge()}<p class="note">${new Date().toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})}</p>
+<div class="big" style="margin-top:6px">${f1(cur)}<small>kg</small></div>
+<p class="note" style="margin-top:6px">Tendance lissée · dernière pesée ${f1(L.w)} kg, ${L.k===today()?"aujourd'hui":fmtD(L.k,true)}</p>
+<div class="tape" role="img" aria-label="Progression : ${Math.round(pct*100)} % du chemin vers l'objectif"><div class="done" style="width:${pct*100}%"></div><div class="needle" style="left:${pct*100}%"><span style="transform:translateX(-${pct*100}%)">${sg(-lost)} kg</span></div></div>
+<div class="labs"><span>Départ ${f1(P.start)}</span><span><b>${Math.round(pct*100)} %</b> du chemin</span><span>Objectif ${f1(P.goal)}</span></div>
+<div class="grid3"><div class="cell"><small>Perdu</small><b class="${cl(-lost)}">${sg(-lost)} kg</b></div>
+<div class="cell"><small>Par semaine</small><b class="${r===null?'nz':cl(r)}">${r===null?'—':sg(r)+' kg'}</b></div>
+<div class="cell"><small>Reste</small><b>${f1(Math.max(0,rest))} kg</b></div></div>
+${proj}
+<h2>Courbe<span class="chips">${ranges.map(([d,l])=>`<button data-act="range" data-r="${d}" class="${S.range===d?'on':''}" aria-pressed="${S.range===d}">${l}</button>`).join('')}</span></h2>
+<div class="fig" id="fig">${a.length<2?'<div class="empty"><p class="note">Ajoute une deuxième pesée pour voir ta courbe.</p></div>':'<svg aria-label="Courbe du poids et de sa tendance"></svg>'}</div>
+<p class="note" style="margin-top:8px">Points gris : tes pesées. Ligne rouge : la tendance, qui gomme les variations d'un jour à l'autre (eau, sel, digestion).</p>
+<h2>Corps</h2>
+<div class="grid3" style="margin-top:0"><div class="cell"><small>IMC</small><b>${f1(imc)}</b></div>
+<div class="cell"><small>Masse grasse</small><b>${bf===null?'—':Math.round(bf)+' %'}</b>${bf===null?`<i>Mesure ${P.sex==='f'?'cou, taille, hanches':'cou et ventre'}</i>`:'<i>estimation</i>'}</div>
+<div class="cell"><small>${P.sex==='f'?'Tour de taille':'Tour de ventre'}</small><b class="${wd===null?'nz':cl(wd)}">${wd===null?'—':sg(wd)+' cm'}</b>${wd===null?'<i>2 mesures min.</i>':'<i>depuis le début</i>'}</div></div>
+<h2>Pesées</h2>
+<div class="list">${list}</div>
+${rows.length>8?`<button class="btn ghost" data-act="showall">${S.showAll?'Afficher moins':'Tout afficher ('+rows.length+')'}</button>`:''}
+<button class="btn" data-nav="pesee">Ajouter une pesée</button>`}
+
+function drawChart(box){const s=box.querySelector('svg');if(!s)return;const W=box.clientWidth,H=box.clientHeight;if(!W||!H)return;
+const all=series();if(all.length<2)return;const L=all[all.length-1];
+let pts=S.range?all.filter(p=>p.t>=L.t-S.range*DAY):all;if(pts.length<2)pts=all.slice(-2);
+const g=S.profile.goal;let lo=Math.min(...pts.map(p=>Math.min(p.w,p.tr))),hi=Math.max(...pts.map(p=>Math.max(p.w,p.tr)));
+const span=Math.max(hi-lo,1),showG=g<=hi+span&&g>=lo-span*0.7;if(showG){lo=Math.min(lo,g);hi=Math.max(hi,g)}
+const pd=Math.max(0.3,(hi-lo)*0.08);lo-=pd;hi+=pd;
+const l=W<400?34:40,r=14,t=18,b=30,t0=pts[0].t,t1=Math.max(L.t,t0+DAY);
+const X=v=>l+(v-t0)/(t1-t0)*(W-l-r),Y=v=>t+(hi-v)/(hi-lo)*(H-t-b);
+const st=[0.5,1,2,5,10,20].find(x=>(hi-lo)/x<=4)||20;let o='';
+for(let i=Math.ceil(lo/st);i*st<=hi;i++){const v=i*st,y=Y(v);o+=`<line class="gl" x1="${l}" x2="${W-r}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}"/><text x="${l-6}" y="${(y+4).toFixed(1)}" text-anchor="end">${st<1?f1(v):Math.round(v)}</text>`}
+if(showG){const y=Y(g);o+=`<line class="gol" x1="${l}" x2="${W-r}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke-width="1.5" stroke-dasharray="5 5"/><text class="got" x="${W-r}" y="${(y-6).toFixed(1)}" text-anchor="end">Objectif</text>`}
+const rr=pts.length>120?1.8:2.8;pts.forEach(p=>{o+=`<circle class="dot" cx="${X(p.t).toFixed(1)}" cy="${Y(p.w).toFixed(1)}" r="${rr}"/>`});
+o+=`<path class="tr" d="M${pts.map(p=>X(p.t).toFixed(1)+','+Y(p.tr).toFixed(1)).join('L')}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>`;
+o+=`<circle class="lp" cx="${X(L.t).toFixed(1)}" cy="${Y(L.tr).toFixed(1)}" r="5.5" stroke-width="2"/>`;
+o+=`<text x="${l}" y="${H-9}">${fmtD(pts[0].k)}</text><text x="${W-r}" y="${H-9}" text-anchor="end">${fmtD(L.k)}</text>`;
+s.setAttribute('viewBox',`0 0 ${W} ${H}`);s.innerHTML=o}
+
+function pesee(){const key=S.edit||today(),ex=key in S.w,a=series();
+const val=S.draft!=null&&Number.isFinite(S.draft)?S.draft:ex?S.w[key]:(a.length?a[a.length-1].w:S.profile.start);
+return `<h1>${ex?'Modifier la pesée':'Nouvelle pesée'}</h1>
+<label class="f" for="wdate">Date</label><input class="t" type="date" id="wdate" value="${key}" max="${today()}">
+<div class="stepper"><button type="button" data-act="minus" aria-label="Moins 0,1 kg">−</button><input id="wv" inputmode="decimal" autocomplete="off" value="${f1(val)}" aria-label="Poids en kg"><button type="button" data-act="plus" aria-label="Plus 0,1 kg">+</button></div>
+<p class="unit">kg</p>
+<p class="err" id="werr" style="text-align:center"></p>
+<button class="btn" data-act="wsave">Enregistrer</button>
+${ex?`<button class="btn danger" data-act="wdel">${S.confirm==='w'?'Confirmer la suppression':'Supprimer cette pesée'}</button>`:''}
+<p class="note" style="margin-top:22px">Pour une tendance fiable : au réveil, après être passé aux toilettes, toujours sur la même balance.</p>`}
+
+function mesures(){if(S.mform)return mform();
+const P=S.profile,ss=sessions(),ml=mlist(P.sex);
+if(!ss.length)return `<div class="empty-st"><h1>Prends tes premières mesures</h1><p class="note">Un mètre ruban suffit. Une prise par semaine ou toutes les deux semaines donne une belle courbe.</p><button class="btn" data-act="mnew">Nouvelle prise de mesures</button></div>`;
+let tot=0,n=0;ml.forEach(m=>{const v=mval(m[0]);if(v.length>=2){tot+=v[v.length-1].v-v[0].v;n++}});
+const groups=GR.map(([g,gl])=>{const rows=ml.filter(m=>m[2]===g).map(([k,lab])=>{const v=mval(k),lv=v.length?v[v.length-1].v:null,d=v.length>=2?lv-v[0].v:null,open=S.openM===k;
+let more='';if(open){more=`<div class="more">${v.length>=2?spark(v):'<p class="note">Une seule mesure pour l\'instant : la courbe arrive à la prochaine prise.</p>'}${v.length?`<div class="hist">${v.slice(-8).reverse().map(x=>`<span>${fmtD(x.k)} : <b class="num">${f1(x.v)}</b></span>`).join('')}</div>`:''}</div>`}
+return `<button class="row" data-act="mopen" data-mk="${k}" aria-expanded="${open}"><span class="l">${lab}</span><span class="v">${lv===null?'—':f1(lv)}</span><span class="d ${d===null?'nz':cl(d)}">${d===null?'':sg(d)}</span><span class="chev" aria-hidden="true">${open?'▴':'▾'}</span></button>${more}`}).join('');
+return `<h3>${gl}</h3><div class="list">${rows}</div>`}).join('');
+return `<h1>Mensurations</h1><p class="note">Valeurs actuelles en cm, et écart depuis ta première mesure. Touche une ligne pour voir son évolution.</p>
+<div class="sum"><span>Total, toutes zones<br><small style="font-size:13px">${n} zone${n>1?'s':''} suivie${n>1?'s':''} · dernière prise ${fmtD(ss[ss.length-1],true)}</small></span><b>${n?sg(tot)+' cm':'—'}</b></div>
+<button class="btn" data-act="mnew">Nouvelle prise de mesures</button>
+${groups}
+<h2>Historique des prises</h2>
+<div class="list">${ss.slice().reverse().map(k=>{const c=Object.keys(S.m[k]).length;return `<button class="row" data-act="medit" data-k="${k}"><span class="l">${fmtD(k,true)}</span><span class="note">${c} mesure${c>1?'s':''}</span><span class="chev" aria-hidden="true">›</span></button>`}).join('')}</div>`}
+
+function spark(v){const t0=+dOf(v[0].k),t1=Math.max(+dOf(v[v.length-1].k),t0+DAY);let lo=Math.min(...v.map(x=>x.v)),hi=Math.max(...v.map(x=>x.v));if(hi-lo<1){lo-=0.5;hi+=0.5}
+const d='M'+v.map(x=>((+dOf(x.k)-t0)/(t1-t0)*296+2).toFixed(1)+','+((hi-x.v)/(hi-lo)*52+6).toFixed(1)).join('L');
+return `<svg class="spk" viewBox="0 0 300 64" preserveAspectRatio="none" aria-hidden="true"><path d="${d}"/></svg>`}
+
+function readM(){const r={};document.querySelectorAll('[data-mi]').forEach(i=>{if(i.value.trim()!=='')r[i.dataset.mi]=i.value});return r}
+
+function mform(){const k=S.mform,ex=k in S.m,vals=ex?S.m[k]:(S.mdraft||{}),P=S.profile;
+const groups=GR.map(([g,gl])=>`<h3>${gl}</h3><div class="list">${mlist(P.sex).filter(m=>m[2]===g).map(([key,lab])=>{const lv=latest(key),cv=vals[key];
+return `<div class="mrow"><label for="mi-${key}">${lab}${lv!==null?`<small>Dernière : ${f1(lv)} cm</small>`:''}</label><input class="t" id="mi-${key}" data-mi="${key}" inputmode="decimal" autocomplete="off" placeholder="cm" value="${cv==null?'':(typeof cv==='number'?f1(cv):String(cv).replace(/[^0-9.,]/g,''))}"></div>`}).join('')}</div>`).join('');
+return `<h1>${ex?'Modifier les mesures':'Nouvelle prise de mesures'}</h1>
+<p class="note">En centimètres. Remplis seulement ce que tu mesures. Ruban à plat, sans serrer, toujours au même endroit.</p>
+<label class="f" for="mdate">Date</label><input class="t" type="date" id="mdate" value="${k}" max="${today()}">
+${groups}
+<p class="err" id="merr"></p>
+<div class="btns"><button class="btn ghost" data-act="mcancel">Annuler</button><button class="btn" data-act="msave">Enregistrer</button></div>
+${ex?`<button class="btn danger" data-act="mdel">${S.confirm==='m'?'Confirmer la suppression':'Supprimer cette prise'}</button>`:''}`}
+
+function profil(){const P=S.profile;
+const cloud=!HAS_CFG?`<p class="note">La sauvegarde en ligne n'est pas encore configurée : suis l'étape « Firebase » du guide pour l'activer. En attendant, tes données restent sur ce téléphone, pense à exporter une sauvegarde.</p>`
+:!AUTH?`<p class="note">Crée un compte (gratuit) pour sauvegarder tes données en ligne et les retrouver si tu changes de téléphone.</p>${loginForm()}`
+:`<p>Connecté avec <b>${esc(AUTH.email)}</b></p><p class="note" id="syncst"></p><div class="btns"><button class="btn ghost" data-act="async">Synchroniser</button><button class="btn ghost" data-act="alogout">Se déconnecter</button></div>`;
+return `<h1>Profil</h1>
+<label class="f">Sexe</label>${seg('psex',P.sex)}
+<p class="note" style="margin-top:6px">Sert à adapter les mensurations proposées et l'estimation de masse grasse.</p>
+<div class="two"><div><label class="f" for="ph">Taille (cm)</label><input class="t" id="ph" inputmode="decimal" value="${f1(P.height).replace(/,0$/,'')}"></div>
+<div><label class="f" for="ps">Poids de départ (kg)</label><input class="t" id="ps" inputmode="decimal" value="${f1(P.start)}"></div></div>
+<label class="f" for="pg">Objectif (kg)</label><input class="t" id="pg" inputmode="decimal" value="${f1(P.goal)}">
+<p class="err" id="perr"></p>
+<button class="btn" data-act="psave">Enregistrer le profil</button>
+<h2>Sauvegarde en ligne</h2>
+${cloud}
+<h2>Fichiers</h2>
+<p class="note">${PREFS.lastExport?'Dernière sauvegarde fichier : '+fmtT(PREFS.lastExport)+'.':'Aucune sauvegarde fichier pour l\'instant.'} Sur iPhone, choisis « Enregistrer dans Fichiers » pour la ranger dans iCloud Drive.</p>
+<button class="btn ghost" data-act="exjson">Exporter une sauvegarde</button>
+<div class="btns"><button class="btn ghost" data-act="excsv">Export Excel (CSV)</button><button class="btn ghost" data-act="import">Importer</button></div>`}
+
+/* ---------- Export / import ---------- */
+function csv(){const P=S.profile||{sex:'h'},used=MS.filter(m=>(!m[3]||m[3]===P.sex)||mval(m[0]).length);
+const ds=[...new Set([...Object.keys(S.w),...Object.keys(S.m)])].sort();const fc=v=>v==null?'':String(v).replace('.',',');
+const lines=[['date','poids_kg',...used.map(m=>m[1]+' (cm)')].join(';')];
+ds.forEach(k=>{lines.push([k,fc(S.w[k]),...used.map(m=>fc(S.m[k]&&S.m[k][m[0]]))].join(';'))});
+return '﻿'+lines.join('\r\n')}
+function shareFile(name,text,type){const blob=new Blob([text],{type});
+const dl=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500)};
+let file=null;try{file=new File([blob],name,{type})}catch(e){}
+if(file&&navigator.canShare&&navigator.canShare({files:[file]}))return navigator.share({files:[file],title:name}).then(()=>true).catch(e=>{if(e&&e.name==='AbortError')return false;dl();return true});
+dl();return Promise.resolve(true)}
+function parseCsv(txt){const lines=txt.replace(/^﻿/,'').split(/\r?\n/).filter(l=>l.trim());if(lines.length<2)return null;
+const sep=lines[0].includes(';')?';':',';const head=lines[0].split(sep).map(h=>h.trim().replace(/^"|"$/g,''));
+const byLabel={};MS.forEach(m=>{byLabel[m[1].toLowerCase()]=m[0];byLabel[m[0]]=m[0]});
+const cols=head.map(h=>{const x=h.toLowerCase().replace(/\s*\(cm\)\s*$/,'');if(/^poids/.test(x))return 'w';return byLabel[x]||null});
+const o={w:{},m:{}};lines.slice(1).forEach(l=>{const c=l.split(sep).map(x=>x.trim().replace(/^"|"$/g,''));const k=c[0];if(!validKey(k))return;
+c.forEach((v,i)=>{if(!i||!cols[i]||v==='')return;const n=num(v);if(!(n>0))return;if(cols[i]==='w')o.w[k]=n;else{(o.m[k]=o.m[k]||{})[cols[i]]=n}})});
+return o}
+function importText(txt){let raw=null;const t=txt.trim();
+if(t.startsWith('{')){try{raw=JSON.parse(t)}catch(e){}}else raw=parseCsv(t);
+const c=clean(raw||{});const nw=Object.keys(c.w).length,nm=Object.keys(c.m).length;
+if(!nw&&!nm&&!c.profile){toast('Fichier non reconnu');return}
+S.w={...S.w,...c.w};for(const k in c.m)S.m[k]={...(S.m[k]||{}),...c.m[k]};
+if(c.profile)S.profile=c.profile;
+if(!S.profile){persist();toast('Données importées : complète ton profil');render();return}
+persist();toast(`Importé : ${nw} pesée${nw>1?'s':''}, ${nm} prise${nm>1?'s':''} de mesures`);render()}
+
+function readProfile(sexSel,ids,errSel){const sex=segVal(sexSel),h=num($(ids[0]).value),w=num($(ids[1]).value),g=num($(ids[2]).value);
+if(!sex){err(errSel,'Choisis homme ou femme');return null}
+if(!(h>=100&&h<=250)){$(ids[0]).setAttribute('aria-invalid','true');err(errSel,'Indique ta taille en cm, entre 100 et 250');return null}
+if(!(w>=25&&w<=350)){$(ids[1]).setAttribute('aria-invalid','true');err(errSel,'Indique un poids entre 25 et 350 kg');return null}
+if(!(g>=25&&g<w)){$(ids[2]).setAttribute('aria-invalid','true');err(errSel,"L'objectif doit être inférieur au poids de départ");return null}
+return{sex,height:r1(h),start:r1(w),goal:r1(g)}}
+
+async function doAuth(kind,b){const em=($('#aem')||{}).value||'',pw=($('#apw')||{}).value||'';
+if(kind==='areset'){if(!em.trim()){err('#aerr','Entre ton e-mail, puis touche « Mot de passe oublié »');return}
+try{await api(IDT+'sendOobCode?key='+encodeURIComponent(CFG.apiKey),{requestType:'PASSWORD_RESET',email:em.trim()});toast('E-mail de réinitialisation envoyé')}catch(e){err('#aerr',authMsg(e))}return}
+if(!em.trim()||!pw){err('#aerr','Entre ton e-mail et ton mot de passe');return}
+b.setAttribute('aria-busy','true');
+try{await signIn(em.trim(),pw,kind==='asignup');S.obLogin=false;toast(kind==='asignup'?'Compte créé':'Connecté');render();await syncNow(true);render()}
+catch(e){b.removeAttribute('aria-busy');err('#aerr',authMsg(e))}}
+
+/* ---------- Événements ---------- */
+document.addEventListener('click',e=>{const b=e.target.closest('[data-nav],[data-act]');if(!b)return;
+if(b.dataset.nav){S.edit=null;S.draft=null;S.mform=null;S.mdraft=null;S.openM=null;go(b.dataset.nav);return}
+const a=b.dataset.act;
+if(a==='range'){S.range=+b.dataset.r;render()}
+else if(a==='showall'){S.showAll=!S.showAll;render()}
+else if(a==='noinstall'){PREFS.noInstall=true;lsSet(PKEY,PREFS);render()}
+else if(a==='wedit'){S.edit=b.dataset.k;S.draft=null;go('pesee')}
+else if(a==='minus'||a==='plus'){const i=$('#wv');let v=num(i.value);if(!Number.isFinite(v))v=num(i.defaultValue)||70;i.value=f1(r1(v+(a==='plus'?0.1:-0.1)));err('#werr','')}
+else if(a==='wsave'){const k=$('#wdate').value,v=num($('#wv').value);
+if(!validKey(k)||k>today()){err('#werr','Choisis une date valide, pas dans le futur');return}
+if(!(v>=25&&v<=350)){err('#werr','Entre un poids entre 25 et 350 kg');return}
+S.w[k]=r1(v);persist();S.edit=null;S.draft=null;toast('Pesée enregistrée');go('accueil')}
+else if(a==='wdel'){if(S.confirm!=='w'){S.confirm='w';b.textContent='Confirmer la suppression';return}
+const k=$('#wdate').value;if(Object.keys(S.w).length<=1){err('#werr','Garde au moins une pesée');S.confirm=null;return}
+delete S.w[k];persist();S.edit=null;S.draft=null;toast('Pesée supprimée');go('accueil')}
+else if(a==='mopen'){S.openM=S.openM===b.dataset.mk?null:b.dataset.mk;render()}
+else if(a==='mnew'){S.mform=today();S.mdraft=null;S.confirm=null;render();window.scrollTo(0,0)}
+else if(a==='medit'){S.mform=b.dataset.k;S.mdraft=null;S.confirm=null;render();window.scrollTo(0,0)}
+else if(a==='mcancel'){S.mform=null;S.mdraft=null;S.confirm=null;render();window.scrollTo(0,0)}
+else if(a==='msave'){const k=$('#mdate').value;if(!validKey(k)||k>today()){err('#merr','Choisis une date valide, pas dans le futur');return}
+const r={};let bad=false;document.querySelectorAll('[data-mi]').forEach(i=>{if(i.value.trim()==='')return;const v=num(i.value);if(!(v>3&&v<300)){bad=true;i.setAttribute('aria-invalid','true');return}r[i.dataset.mi]=r1(v)});
+if(bad){err('#merr','Une valeur semble incorrecte (en cm, entre 3 et 300)');return}
+if(!Object.keys(r).length){err('#merr','Renseigne au moins une mesure');return}
+S.m[k]=r;persist();S.mform=null;S.mdraft=null;toast('Mesures enregistrées');render();window.scrollTo(0,0)}
+else if(a==='mdel'){if(S.confirm!=='m'){S.confirm='m';b.textContent='Confirmer la suppression';return}
+delete S.m[S.mform];persist();S.mform=null;S.confirm=null;toast('Prise de mesures supprimée');render();window.scrollTo(0,0)}
+else if(a==='seg'){b.closest('.seg').querySelectorAll('button').forEach(x=>{x.classList.toggle('on',x===b);x.setAttribute('aria-pressed',String(x===b))});document.querySelectorAll('.err').forEach(x=>x.textContent='')}
+else if(a==='psave'){const p=readProfile('#psex',['#ph','#ps','#pg'],'#perr');if(!p)return;S.profile=p;persist();toast('Profil enregistré')}
+else if(a==='obgo'){const p=readProfile('#osex',['#oh','#ow','#og'],'#oerr');if(!p)return;S.profile=p;if(!(today() in S.w))S.w[today()]=p.start;persist();S.view='accueil';if(location.hash!=='#accueil')location.hash='accueil';render()}
+else if(a==='oblogin'){S.obLogin=true;render()}
+else if(a==='obback'){S.obLogin=false;render()}
+else if(a==='alogin'||a==='asignup'||a==='areset'){doAuth(a,b)}
+else if(a==='async'){syncNow(false)}
+else if(a==='alogout'){AUTH=null;saveAuth();S.sync={state:'idle',at:0};toast('Déconnecté. Tes données restent sur ce téléphone.');render()}
+else if(a==='exjson'){shareFile('suivi-minceur-'+today()+'.json',JSON.stringify(snapshot(),null,1),'application/json').then(ok=>{if(ok){PREFS.lastExport=Date.now();lsSet(PKEY,PREFS);if(S.view==='profil')render()}})}
+else if(a==='excsv'){shareFile('suivi-minceur-'+today()+'.csv',csv(),'text/csv')}
+else if(a==='import'){const i=$('#imp');i.value='';i.click()}
+});
+document.addEventListener('change',e=>{const t=e.target;
+if(t.id==='wdate'&&validKey(t.value)){const v=num($('#wv').value);S.edit=t.value;S.draft=t.value in S.w?null:v;S.confirm=null;render()}
+else if(t.id==='mdate'&&validKey(t.value)){S.mdraft=readM();S.mform=t.value;S.confirm=null;render()}
+else if(t.id==='imp'&&t.files&&t.files[0]){const f=t.files[0];if(f.size>5e6){toast('Fichier trop gros');return}new Promise((ok,ko)=>{const fr=new FileReader();fr.onload=()=>ok(String(fr.result||''));fr.onerror=ko;fr.readAsText(f)}).then(importText).catch(()=>toast('Lecture du fichier impossible'))}});
+document.addEventListener('input',e=>{document.querySelectorAll('.err').forEach(x=>x.textContent='');if(e.target.removeAttribute)e.target.removeAttribute('aria-invalid')});
+window.addEventListener('hashchange',()=>{S.view=viewFromHash();S.confirm=null;if(S.view!=='pesee'){S.edit=null;S.draft=null}if(S.view!=='mesures')S.mform=null;render();window.scrollTo(0,0)});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){syncNow(false);if(S.view==='accueil')render()}});
+window.addEventListener('online',()=>syncNow(false));
+
+/* ---------- Démarrage ---------- */
+applyData(lsGet(KEY,{}));
+render();
+syncNow(false);
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script>
+</body>
+</html>
