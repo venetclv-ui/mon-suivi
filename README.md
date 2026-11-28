@@ -111,4 +111,4 @@ C'est tout : chaque pesée et chaque mesure est ensuite sauvegardée automatique
 - **Excel :** « Export Excel (CSV) » donne un tableau avec une ligne par date.
 - **Mettre à jour l'app :** remplace `index.html` dans ton dépôt GitHub (Add file, puis Upload files). L'iPhone prend la nouvelle version au lancement suivant, s'il a du réseau.
 - **La tendance :** le gros chiffre de l'accueil est une moyenne lissée. Elle gomme les variations d'un jour à l'autre (eau, sel, digestion) et montre la vraie évolution.
-- **Masse grasse :** c'est une estimation calculée à partir de ta taille et de tes tours de cou, de ventre ou de taille, et de hanches. Utile pour suivre une évolution, pas comme valeur exacte.
+- **Mensurations :** dans l'onglet Mesures, touche une zone du schéma pour voir sa courbe et son historique, ajouter ou corriger une mesure.

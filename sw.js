@@ -1,7 +1,7 @@
 // Service worker : permet à l'app de s'ouvrir sans réseau.
 // Stratégie « réseau d'abord » : en ligne, tu reçois toujours la dernière version ;
 // hors ligne, la copie en cache prend le relais.
-const CACHE = 'mon-suivi-v1';
+const CACHE = 'mon-suivi-v2';
 const FILES = [
   './',
   './index.html',
