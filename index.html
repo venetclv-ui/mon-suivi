@@ -208,12 +208,12 @@ const j=await api('https://securetoken.googleapis.com/v1/token?key='+encodeURICo
 AUTH.it=j.id_token;AUTH.rt=j.refresh_token;AUTH.exp=Date.now()+Number(j.expires_in||3600)*1000;saveAuth();return AUTH.it}
 const docUrl=()=>'https://firestore.googleapis.com/v1/projects/'+encodeURIComponent(CFG.projectId)+'/databases/(default)/documents/users/'+encodeURIComponent(AUTH.uid);
 async function pull(){const r=await fetch(docUrl(),{headers:{Authorization:'Bearer '+await idToken()}});
-if(r.status===404){const j=await r.json().catch(()=>({}));if(/database/i.test(j.error&&j.error.message||'')){const e=new Error('nodb');e.code='NODB';throw e}return null}
-if(!r.ok){const e=new Error('pull '+r.status);e.code=r.status===403?'RULES':'HTTP';throw e}
+if(r.status===404){const j=await r.json().catch(()=>({})),m=(j.error&&j.error.message)||'';if(/does not exist/i.test(m)&&!/^Document/i.test(m)){const e=new Error(m);e.code='NODB';throw e}return null}
+if(!r.ok){const j=await r.json().catch(()=>({}));const e=new Error((j.error&&j.error.message)||('pull '+r.status));e.code=r.status===403?'RULES':'HTTP';throw e}
 const j=await r.json(),f=j.fields||{};let d=null;try{d=JSON.parse((f.data&&f.data.stringValue)||'null')}catch(e){}
 if(!d)return null;d.updatedAt=Number(f.updatedAt&&f.updatedAt.integerValue)||Number(d.updatedAt)||0;return d}
 async function push(){const s=snapshot();const r=await fetch(docUrl(),{method:'PATCH',headers:{Authorization:'Bearer '+await idToken(),'Content-Type':'application/json'},body:JSON.stringify({fields:{data:{stringValue:JSON.stringify(s)},updatedAt:{integerValue:String(s.updatedAt)}}})});
-if(!r.ok){const e=new Error('push '+r.status);e.code=r.status===403?'RULES':r.status===404?'NODB':'HTTP';throw e}}
+if(!r.ok){const j=await r.json().catch(()=>({}));const e=new Error((j.error&&j.error.message)||('push '+r.status));e.code=r.status===403?'RULES':r.status===404?'NODB':'HTTP';throw e}}
 let syncing=false,again=false,syncT=null;
 function scheduleSync(){if(!HAS_CFG||!AUTH)return;clearTimeout(syncT);syncT=setTimeout(()=>syncNow(false),1500)}
 async function syncNow(merge){if(!HAS_CFG||!AUTH)return;if(syncing){again=true;return}syncing=true;S.sync={state:'busy',at:S.sync.at};showSync();
@@ -224,13 +224,13 @@ else if((!rem||S.updatedAt>rem.updatedAt)&&(S.profile||Object.keys(S.w).length))
 S.sync={state:'ok',at:Date.now()};if(changed)softRender()}
 catch(e){const c=e.code||'';
 if(/TOKEN_EXPIRED|INVALID_REFRESH_TOKEN|USER_NOT_FOUND|USER_DISABLED|INVALID_ID_TOKEN/.test(c)){AUTH=null;saveAuth();S.sync={state:'idle',at:0};toast('Session expirée : reconnecte-toi');render()}
-else S.sync={state:navigator.onLine===false||e instanceof TypeError?'offline':'err',code:c,at:S.sync.at}}
+else S.sync={state:navigator.onLine===false||e instanceof TypeError?'offline':'err',code:c,detail:String(e.message||'').slice(0,200),at:S.sync.at}}
 syncing=false;showSync();if(again){again=false;syncNow(false)}}
 function syncText(){const s=S.sync;
 if(s.state==='busy')return 'Synchronisation…';
 if(s.state==='ok')return 'Sauvegardé en ligne, '+fmtT(s.at);
 if(s.state==='offline')return 'Hors ligne : la sauvegarde se fera au retour du réseau.';
-if(s.state==='err')return s.code==='RULES'?'Échec : vérifie les règles Firestore (voir le guide).':s.code==='NODB'?'Échec : la base Firestore n\'existe pas encore (voir le guide).':'Échec de la sauvegarde en ligne. Réessaie plus tard.';
+if(s.state==='err')return (s.code==='RULES'?'Échec : vérifie les règles Firestore (voir le guide).':(s.code==='NODB'?'Échec : la base Firestore n\'existe pas encore (voir le guide).':'Échec de la sauvegarde en ligne. Réessaie plus tard.'))+(s.detail?' Détail : '+s.detail:'');
 return 'En attente de synchronisation.'}
 function showSync(){const el=$('#syncst');if(el){el.textContent=syncText();el.className='note '+(S.sync.state==='ok'?'sync-ok':S.sync.state==='err'?'sync-err':'')}}
 const AE={EMAIL_EXISTS:'Un compte existe déjà avec cet e-mail : utilise « Se connecter ».',INVALID_LOGIN_CREDENTIALS:'E-mail ou mot de passe incorrect.',INVALID_PASSWORD:'E-mail ou mot de passe incorrect.',EMAIL_NOT_FOUND:'E-mail ou mot de passe incorrect.',INVALID_EMAIL:'Adresse e-mail invalide.',MISSING_PASSWORD:'Entre un mot de passe.',MISSING_EMAIL:'Entre ton adresse e-mail.',TOO_MANY_ATTEMPTS_TRY_LATER:'Trop de tentatives, réessaie plus tard.',OPERATION_NOT_ALLOWED:"La connexion par e-mail n'est pas activée dans Firebase (voir le guide).",CONFIGURATION_NOT_FOUND:"Authentication n'est pas activé dans Firebase (voir le guide)."};
