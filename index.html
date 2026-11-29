@@ -139,6 +139,7 @@ nav.tabs .plus svg{stroke-width:2.6}
 <input type="file" id="imp" accept=".json,.csv,application/json,text/csv,text/plain" hidden>
 <div class="toast" id="toast" role="status"></div>
 <script src="firebase-config.js"></script>
+<script src="notifications-config.js"></script>
 <script>
 {
 /* clé, nom, groupe, réservé à (f/h), précision pour la saisie */
@@ -171,7 +172,7 @@ const viewFromHash=()=>{const h=location.hash.slice(1);return VIEWS.includes(h)?
 const lsGet=(k,d)=>{try{const x=JSON.parse(localStorage.getItem(k)||'null');return x==null?d:x}catch(e){return d}};
 const lsSet=(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}};
 
-const S={profile:null,w:{},m:{},updatedAt:0,view:viewFromHash(),range:90,mrange:0,showAll:false,edit:null,draft:null,mform:null,mdraft:null,mdet:null,mone:null,confirm:null,obLogin:false,sync:{state:'idle',at:0}};
+const S={profile:null,w:{},m:{},updatedAt:0,view:viewFromHash(),range:90,mrange:0,showAll:false,edit:null,draft:null,mform:null,mdraft:null,mdet:null,mone:null,confirm:null,obLogin:false,loading:false,rem:null,pushHere:false,sync:{state:'idle',at:0}};
 const PREFS=lsGet(PKEY,{});
 let ro=null,tt=null;
 
@@ -183,7 +184,9 @@ if(x.m&&typeof x.m==='object')for(const k in x.m){if(!validKey(k))continue;const
 return o}
 function applyData(x){const c=clean(x);S.profile=c.profile;S.w=c.w;S.m=c.m;S.updatedAt=c.updatedAt}
 const snapshot=()=>({v:1,profile:S.profile,w:S.w,m:S.m,updatedAt:S.updatedAt});
-function writeLocal(){if(!lsSet(KEY,snapshot()))toast('Stockage du téléphone indisponible')}
+const dataKey=()=>AUTH?KEY+':'+AUTH.uid:KEY;
+function writeLocal(){if(!lsSet(dataKey(),snapshot()))toast('Stockage du téléphone indisponible')}
+function clearData(){S.profile=null;S.w={};S.m={};S.updatedAt=0}
 function persist(){S.updatedAt=Date.now();writeLocal();scheduleSync()}
 
 const mlist=sex=>MS.filter(m=>!m[3]||m[3]===sex);
@@ -210,22 +213,68 @@ const docUrl=()=>'https://firestore.googleapis.com/v1/projects/'+encodeURICompon
 async function pull(){const r=await fetch(docUrl(),{headers:{Authorization:'Bearer '+await idToken()}});
 if(r.status===404){const j=await r.json().catch(()=>({})),m=(j.error&&j.error.message)||'';if(/does not exist/i.test(m)&&!/^Document/i.test(m)){const e=new Error(m);e.code='NODB';throw e}return null}
 if(!r.ok){const j=await r.json().catch(()=>({}));const e=new Error((j.error&&j.error.message)||('pull '+r.status));e.code=r.status===403?'RULES':'HTTP';throw e}
-const j=await r.json(),f=j.fields||{};let d=null;try{d=JSON.parse((f.data&&f.data.stringValue)||'null')}catch(e){}
+const j=await r.json(),f=j.fields||{};readRem(f);let d=null;try{d=JSON.parse((f.data&&f.data.stringValue)||'null')}catch(e){}
 if(!d)return null;d.updatedAt=Number(f.updatedAt&&f.updatedAt.integerValue)||Number(d.updatedAt)||0;return d}
-async function push(){const s=snapshot();const r=await fetch(docUrl(),{method:'PATCH',headers:{Authorization:'Bearer '+await idToken(),'Content-Type':'application/json'},body:JSON.stringify({fields:{data:{stringValue:JSON.stringify(s)},updatedAt:{integerValue:String(s.updatedAt)}}})});
+async function push(){const s=snapshot();const r=await fetch(docUrl()+'?updateMask.fieldPaths=data&updateMask.fieldPaths=updatedAt',{method:'PATCH',headers:{Authorization:'Bearer '+await idToken(),'Content-Type':'application/json'},body:JSON.stringify({fields:{data:{stringValue:JSON.stringify(s)},updatedAt:{integerValue:String(s.updatedAt)}}})});
 if(!r.ok){const j=await r.json().catch(()=>({}));const e=new Error((j.error&&j.error.message)||('push '+r.status));e.code=r.status===403?'RULES':r.status===404?'NODB':'HTTP';throw e}}
+/* ---------- Rappel quotidien (notifications) ---------- */
+const PUSH_KEY=window.PUSH_PUBLIC_KEY||'';
+const pushSupported=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+function readRem(f){const m=f&&f.reminder&&f.reminder.mapValue&&f.reminder.mapValue.fields;const g=k=>m&&m[k]&&m[k].stringValue||'';
+S.rem=m?{enabled:!!(m.enabled&&m.enabled.booleanValue),time:g('time')||'07:30',tz:g('tz'),endpoint:g('endpoint'),lastSent:g('lastSent')}:null}
+async function saveRem(o){const fields={};for(const[k,v]of Object.entries(o))fields[k]=typeof v==='boolean'?{booleanValue:v}:{stringValue:String(v)};
+const r=await fetch(docUrl()+'?updateMask.fieldPaths=reminder',{method:'PATCH',headers:{Authorization:'Bearer '+await idToken(),'Content-Type':'application/json'},body:JSON.stringify({fields:{reminder:{mapValue:{fields}}}})});
+if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error((j.error&&j.error.message)||('HTTP '+r.status))}}
+function keyBytes(b64){const p='='.repeat((4-b64.length%4)%4),raw=atob((b64+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(raw,c=>c.charCodeAt(0))}
+async function checkPushHere(){S.pushHere=false;try{if(!pushSupported())return;const reg=await navigator.serviceWorker.getRegistration();const sub=reg&&await reg.pushManager.getSubscription();S.pushHere=!!(sub&&S.rem&&S.rem.endpoint===sub.endpoint)}catch(e){}}
+function nowHM(){const d=new Date();return pad(d.getHours())+':'+pad(d.getMinutes())}
+async function remEnable(time,b){
+if(!PUSH_KEY){err('#rerr','Clé de notification manquante (notifications-config.js).');return}
+if(!pushSupported()){err('#rerr',standalone()?'Cet iPhone ne permet pas les notifications (iOS 16.4 minimum).':"Ouvre l'app depuis son icône sur l'écran d'accueil pour activer les rappels.");return}
+b.setAttribute('aria-busy','true');
+try{const perm=await Notification.requestPermission();
+if(perm!=='granted'){b.removeAttribute('aria-busy');err('#rerr','Notifications refusées. Réactive-les dans Réglages > Notifications > Mon suivi.');return}
+const reg=await navigator.serviceWorker.ready;let sub=await reg.pushManager.getSubscription();
+if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:keyBytes(PUSH_KEY)});
+const j=sub.toJSON(),tz=Intl.DateTimeFormat().resolvedOptions().timeZone||'Europe/Paris';
+const rem={enabled:true,time,tz,endpoint:j.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth,lastSent:nowHM()>=time?today():''};
+await saveRem(rem);S.rem={enabled:true,time,tz,endpoint:j.endpoint,lastSent:rem.lastSent};S.pushHere=true;
+toast('Rappel activé à '+time.replace(':',' h '));render()}
+catch(e){b.removeAttribute('aria-busy');err('#rerr',e instanceof TypeError?'Pas de connexion internet.':"Activation impossible : "+(e.message||e))}}
+async function remChange(time){if(!S.rem||!S.pushHere)return;const cur=nowHM();try{await remFull({time,lastSent:cur>=time?today():(S.rem.lastSent===today()&&cur<time?'':S.rem.lastSent||'')});toast('Rappel déplacé à '+time.replace(':',' h '));render()}catch(e){err('#rerr',e instanceof TypeError?'Pas de connexion internet.':'Modification impossible : '+(e.message||e))}}
+async function remFull(changes){const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();if(!sub)throw new Error('abonnement absent');const j=sub.toJSON();
+const o={enabled:true,time:S.rem.time,tz:Intl.DateTimeFormat().resolvedOptions().timeZone||S.rem.tz||'Europe/Paris',endpoint:j.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth,lastSent:S.rem.lastSent||'',...changes};
+await saveRem(o);S.rem={enabled:o.enabled,time:o.time,tz:o.tz,endpoint:o.endpoint,lastSent:o.lastSent}}
+async function remDisable(){try{await saveRem({enabled:false,time:(S.rem&&S.rem.time)||'07:30',tz:(S.rem&&S.rem.tz)||'',endpoint:'',p256dh:'',auth:'',lastSent:''});
+try{const reg=await navigator.serviceWorker.getRegistration(),sub=reg&&await reg.pushManager.getSubscription();if(sub)await sub.unsubscribe()}catch(e){}
+S.rem={enabled:false,time:(S.rem&&S.rem.time)||'07:30',tz:'',endpoint:'',lastSent:''};S.pushHere=false;toast('Rappel désactivé');render()}
+catch(e){err('#rerr',e instanceof TypeError?'Pas de connexion internet.':'Désactivation impossible : '+(e.message||e))}}
+function remSection(){if(!HAS_CFG||!AUTH)return '';const R=S.rem,on=R&&R.enabled&&S.pushHere,elsewhere=R&&R.enabled&&!S.pushHere&&R.endpoint;
+const t=(R&&R.time)||'07:30';
+return `<h2>Rappel quotidien</h2>
+<div class="card">${on?`<p><b>Actif tous les jours à ${t.replace(':',' h ')}</b></p><p class="note" style="margin-top:4px">Pas de rappel les jours où tu t'es déjà pesé. Toucher la notification ouvre directement la pesée.</p>`
+:elsewhere?`<p><b>Actif sur un autre appareil</b></p><p class="note" style="margin-top:4px">Le rappel est envoyé au dernier iPhone où tu l'as activé. Active-le ici pour le recevoir sur ce téléphone.</p>`
+:`<p class="note">Reçois une notification chaque jour pour penser à te peser. Elle ne s'envoie pas si tu t'es déjà pesé.</p>`}
+<label class="f" for="rtime">Heure du rappel</label><input class="t" type="time" id="rtime" value="${t}">
+<p class="err" id="rerr"></p>
+${on?`<div class="btns"><button class="btn ghost" data-act="rtest">Tester</button><button class="btn ghost" data-act="roff">Désactiver</button></div>`:`<button class="btn" data-act="ron">Activer le rappel</button>`}
+</div>`}
 let syncing=false,again=false,syncT=null;
-function scheduleSync(){if(!HAS_CFG||!AUTH)return;clearTimeout(syncT);syncT=setTimeout(()=>syncNow(false),1500)}
-async function syncNow(merge){if(!HAS_CFG||!AUTH)return;if(syncing){again=true;return}syncing=true;S.sync={state:'busy',at:S.sync.at};showSync();
-try{const rem=await pull();let changed=false;
-if(merge&&rem){const c=clean(rem);S.w={...c.w,...S.w};for(const k in c.m)if(!S.m[k])S.m[k]=c.m[k];S.profile=c.profile||S.profile;S.updatedAt=Date.now();writeLocal();await push();changed=true}
-else if(rem&&rem.updatedAt>S.updatedAt){applyData(rem);writeLocal();changed=true}
+function scheduleSync(){if(!HAS_CFG||!AUTH)return;clearTimeout(syncT);syncT=setTimeout(()=>syncNow(),1500)}
+async function syncNow(){if(!HAS_CFG||!AUTH)return;if(syncing){again=true;return}syncing=true;S.sync={state:'busy',at:S.sync.at};showSync();
+const uid=AUTH.uid;
+try{const rem=await pull();if(!AUTH||AUTH.uid!==uid)throw Object.assign(new Error('switched'),{code:'SWITCHED'});let changed=false;
+if(rem&&rem.updatedAt>S.updatedAt){applyData(rem);writeLocal();changed=true}
+else if(!rem&&!S.profile&&!Object.keys(S.w).length){const legacy=lsGet(KEY,null),c=clean(legacy||{});
+if(c.profile||Object.keys(c.w).length){S.profile=c.profile;S.w=c.w;S.m=c.m;S.updatedAt=Date.now();writeLocal();lsSet(KEY,null);await push();changed=true;toast('Données du téléphone ajoutées à ton compte')}}
 else if((!rem||S.updatedAt>rem.updatedAt)&&(S.profile||Object.keys(S.w).length))await push();
-S.sync={state:'ok',at:Date.now()};if(changed)softRender()}
+S.sync={state:'ok',at:Date.now()};const was=S.pushHere;await checkPushHere();if(changed)softRender();else if(was!==S.pushHere&&S.view==='profil')render()}
 catch(e){const c=e.code||'';
-if(/TOKEN_EXPIRED|INVALID_REFRESH_TOKEN|USER_NOT_FOUND|USER_DISABLED|INVALID_ID_TOKEN/.test(c)){AUTH=null;saveAuth();S.sync={state:'idle',at:0};toast('Session expirée : reconnecte-toi');render()}
+if(c==='SWITCHED'){}
+else if(/TOKEN_EXPIRED|INVALID_REFRESH_TOKEN|USER_NOT_FOUND|USER_DISABLED|INVALID_ID_TOKEN/.test(c)){AUTH=null;saveAuth();clearData();S.sync={state:'idle',at:0};toast('Session expirée : reconnecte-toi');render()}
 else S.sync={state:navigator.onLine===false||e instanceof TypeError?'offline':'err',code:c,detail:String(e.message||'').slice(0,200),at:S.sync.at}}
-syncing=false;showSync();if(again){again=false;syncNow(false)}}
+if(S.loading&&S.sync.state!=='ok'&&!S.profile)S.loadErr=true;else if(S.sync.state==='ok')S.loadErr=false;
+syncing=false;if(S.loading){S.loading=false;render()}showSync();if(again){again=false;syncNow()}}
 function syncText(){const s=S.sync;
 if(s.state==='busy')return 'Synchronisation…';
 if(s.state==='ok')return 'Sauvegardé en ligne, '+fmtT(s.at);
@@ -240,10 +289,13 @@ function authMsg(e){const c=e.code||'';for(const k in AE)if(c.startsWith(k))retu
 function toast(m){const el=$('#toast');el.textContent=m;el.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>el.classList.remove('show'),2600)}
 function err(sel,m){const el=$(sel);if(el)el.textContent=m}
 function go(v){S.confirm=null;if('#'+v!==location.hash)location.hash=v;else{S.view=v;render()}window.scrollTo(0,0)}
-function softRender(){if(!S.profile||S.view==='accueil'||(S.view==='mesures'&&!S.mform&&!S.mone))render()}
+function softRender(){if(S.loading||!S.profile||S.view==='accueil'||(S.view==='mesures'&&!S.mform&&!S.mone))render()}
 const standalone=()=>window.navigator.standalone===true||(window.matchMedia&&matchMedia('(display-mode: standalone)').matches);
 
 function render(){const v=$('#v'),nav=$('#nav');
+if(HAS_CFG&&!AUTH){nav.hidden=true;v.innerHTML=loginScreen();return}
+if(S.loading){nav.hidden=true;v.innerHTML=`<div class="empty-st"><h1>Bonjour !</h1><p class="note">Chargement de ton suivi…</p></div>`;return}
+if(S.loadErr&&!S.profile){nav.hidden=true;v.innerHTML=`<div class="empty-st"><h1>Connexion impossible</h1><p class="note">Ton suivi n'a pas pu être chargé. Vérifie ta connexion internet puis réessaie.</p><p class="note" id="syncst"></p><button class="btn" data-act="retry">Réessayer</button><button class="link" data-act="alogout">Changer de compte</button></div>`;showSync();return}
 if(!S.profile){nav.hidden=true;v.innerHTML=onboarding();return}
 nav.hidden=false;
 nav.querySelectorAll('button').forEach(b=>{if(b.dataset.nav===S.view)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
@@ -263,11 +315,14 @@ function loginForm(){return `<label class="f" for="aem">E-mail</label><input cla
 <div class="btns"><button class="btn ghost" data-act="asignup">Créer un compte</button><button class="btn" data-act="alogin">Se connecter</button></div>
 <button class="link" data-act="areset">Mot de passe oublié</button>`}
 
+function loginScreen(){return `${installHint()}<div style="text-align:center;margin:18px 0 6px"><img src="apple-touch-icon.png" alt="" width="84" height="84" style="border-radius:22px"></div>
+<h1 style="text-align:center">Mon suivi</h1>
+<p class="note" style="text-align:center">Connecte-toi pour retrouver ton suivi. Nouveau ? Crée ton compte en une minute.</p>
+${loginForm()}`}
 function installHint(){if(standalone()||PREFS.noInstall)return '';
 return `<div class="banner"><p><b>Installe l'app :</b> dans Safari, touche le bouton Partager puis « Sur l'écran d'accueil ».</p><button data-act="noinstall" aria-label="Masquer">×</button></div>`}
 
 function onboarding(){
-if(S.obLogin)return `<h1>Retrouver mes données</h1><p class="note">Connecte-toi avec le compte de sauvegarde créé sur ton ancien téléphone.</p>${loginForm()}<button class="btn ghost" data-act="obback">Retour</button>`;
 return `${installHint()}<h1>Bienvenue dans ton suivi</h1>
 <p class="note">Quatre infos pour démarrer. Tu pourras tout modifier ensuite dans ton profil.</p>
 <label class="f">Tu es</label>${seg('osex',null)}
@@ -276,7 +331,7 @@ return `${installHint()}<h1>Bienvenue dans ton suivi</h1>
 <label class="f" for="og">Ton objectif (kg)</label><input class="t" id="og" inputmode="decimal" placeholder="75,0">
 <p class="err" id="oerr"></p>
 <button class="btn" data-act="obgo">Commencer</button>
-${HAS_CFG?'<button class="link" data-act="oblogin">J\'ai déjà des données sauvegardées</button>':''}
+${HAS_CFG&&AUTH?`<p class="note" style="margin-top:14px">Connecté avec ${esc(AUTH.email)}. <button class="link" data-act="alogout">Changer de compte</button></p>`:''}
 <p class="note" style="margin-top:14px">Tu peux aussi importer un fichier de sauvegarde : <button class="link" data-act="import">importer</button></p>`}
 
 function backupNudge(){if(AUTH||Object.keys(S.w).length<5)return '';const last=PREFS.lastExport||0;if(Date.now()-last<30*DAY)return '';
@@ -423,8 +478,7 @@ ${ex?`<button class="btn danger" data-act="mdel">${S.confirm==='m'?'Confirmer la
 /* ---------- Profil ---------- */
 function profil(){const P=S.profile;
 const cloud=!HAS_CFG?`<p class="note">La sauvegarde en ligne n'est pas encore configurée : suis l'étape « Firebase » du guide pour l'activer. En attendant, tes données restent sur ce téléphone, pense à exporter une sauvegarde.</p>`
-:!AUTH?`<p class="note">Crée un compte (gratuit) pour sauvegarder tes données en ligne et les retrouver si tu changes de téléphone.</p>${loginForm()}`
-:`<p>Connecté avec <b>${esc(AUTH.email)}</b></p><p class="note" id="syncst"></p><div class="btns"><button class="btn ghost" data-act="async">Synchroniser</button><button class="btn ghost" data-act="alogout">Se déconnecter</button></div>`;
+:`<p>Connecté avec <b>${esc(AUTH.email)}</b></p><p class="note" id="syncst"></p><div class="btns"><button class="btn ghost" data-act="async">Synchroniser</button><button class="btn ghost" data-act="alogout">${S.confirm==='out'?'Confirmer':'Se déconnecter'}</button></div>${S.confirm==='out'?'<p class="note" style="margin-top:8px">Tes données restent dans ton compte. Tu les retrouveras en te reconnectant.</p>':''}`;
 return `<h1>Profil</h1>
 <label class="f">Sexe</label>${seg('psex',P.sex)}
 <p class="note" style="margin-top:6px">Adapte le schéma du corps et les mensurations proposées.</p>
@@ -433,7 +487,8 @@ return `<h1>Profil</h1>
 <label class="f" for="pg">Objectif (kg)</label><input class="t" id="pg" inputmode="decimal" value="${f1(P.goal)}">
 <p class="err" id="perr"></p>
 <button class="btn" data-act="psave">Enregistrer le profil</button>
-<h2>Sauvegarde en ligne</h2>
+${remSection()}
+<h2>${HAS_CFG?'Mon compte':'Sauvegarde en ligne'}</h2>
 ${cloud}
 <h2>Fichiers</h2>
 <p class="note">${PREFS.lastExport?'Dernière sauvegarde fichier : '+fmtT(PREFS.lastExport)+'.':'Aucune sauvegarde fichier pour l\'instant.'} Sur iPhone, choisis « Enregistrer dans Fichiers » pour la ranger dans iCloud Drive.</p>
@@ -479,7 +534,7 @@ if(kind==='areset'){if(!em.trim()){err('#aerr','Entre ton e-mail, puis touche «
 try{await api(IDT+'sendOobCode?key='+encodeURIComponent(CFG.apiKey),{requestType:'PASSWORD_RESET',email:em.trim()});toast('E-mail de réinitialisation envoyé')}catch(e){err('#aerr',authMsg(e))}return}
 if(!em.trim()||!pw){err('#aerr','Entre ton e-mail et ton mot de passe');return}
 b.setAttribute('aria-busy','true');
-try{await signIn(em.trim(),pw,kind==='asignup');S.obLogin=false;toast(kind==='asignup'?'Compte créé':'Connecté');render();await syncNow(true);render()}
+try{await signIn(em.trim(),pw,kind==='asignup');clearData();applyData(lsGet(dataKey(),{}));S.loading=true;S.sync={state:'idle',at:0};resetSub();S.view='accueil';if(location.hash&&location.hash!=='#accueil')location.hash='accueil';toast(kind==='asignup'?'Compte créé':'Connecté');render();await syncNow()}
 catch(e){b.removeAttribute('aria-busy');err('#aerr',authMsg(e))}}
 
 /* ---------- Événements ---------- */
@@ -522,11 +577,13 @@ delete S.m[S.mform];persist();S.mform=null;S.confirm=null;toast('Prise de mesure
 else if(a==='seg'){b.closest('.seg').querySelectorAll('button').forEach(x=>{x.classList.toggle('on',x===b);x.setAttribute('aria-pressed',String(x===b))});document.querySelectorAll('.err').forEach(x=>x.textContent='')}
 else if(a==='psave'){const p=readProfile('#psex',['#ph','#ps','#pg'],'#perr');if(!p)return;S.profile=p;persist();toast('Profil enregistré')}
 else if(a==='obgo'){const p=readProfile('#osex',['#oh','#ow','#og'],'#oerr');if(!p)return;S.profile=p;if(!(today() in S.w))S.w[today()]=p.start;persist();S.view='accueil';if(location.hash!=='#accueil')location.hash='accueil';render()}
-else if(a==='oblogin'){S.obLogin=true;render()}
-else if(a==='obback'){S.obLogin=false;render()}
 else if(a==='alogin'||a==='asignup'||a==='areset'){doAuth(a,b)}
-else if(a==='async'){syncNow(false)}
-else if(a==='alogout'){AUTH=null;saveAuth();S.sync={state:'idle',at:0};toast('Déconnecté. Tes données restent sur ce téléphone.');render()}
+else if(a==='async'){syncNow()}
+else if(a==='retry'){S.loading=true;S.loadErr=false;render();syncNow()}
+else if(a==='ron'){const t=($('#rtime')||{}).value||'07:30';if(!/^\d{2}:\d{2}$/.test(t)){err('#rerr','Choisis une heure');return}remEnable(t,b)}
+else if(a==='roff'){remDisable()}
+else if(a==='rtest'){navigator.serviceWorker.ready.then(reg=>reg.showNotification('Pesée du jour ⚖️',{body:'Voici à quoi ressemblera ton rappel.',icon:'icon-192.png',tag:'rappel-test',data:{url:'./#pesee'}})).then(()=>toast('Notification de test affichée')).catch(()=>err('#rerr','Test impossible sur cet appareil'))}
+else if(a==='alogout'){if(S.view==='profil'&&S.profile&&S.confirm!=='out'){S.confirm='out';render();return}if(S.pushHere&&navigator.serviceWorker)navigator.serviceWorker.getRegistration().then(r=>r&&r.pushManager.getSubscription()).then(x=>x&&x.unsubscribe()).catch(()=>{});AUTH=null;saveAuth();clearData();resetSub();S.loadErr=false;S.rem=null;S.pushHere=false;S.sync={state:'idle',at:0};toast('Déconnecté');render();window.scrollTo(0,0)}
 else if(a==='exjson'){shareFile('suivi-minceur-'+today()+'.json',JSON.stringify(snapshot(),null,1),'application/json').then(ok=>{if(ok){PREFS.lastExport=Date.now();lsSet(PKEY,PREFS);if(S.view==='profil')render()}})}
 else if(a==='excsv'){shareFile('suivi-minceur-'+today()+'.csv',csv(),'text/csv')}
 else if(a==='import'){const i=$('#imp');i.value='';i.click()}
@@ -535,17 +592,18 @@ document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.tar
 document.addEventListener('change',e=>{const t=e.target;
 if(t.id==='wdate'&&validKey(t.value)){const v=num($('#wv').value);S.edit=t.value;S.draft=t.value in S.w?null:v;S.confirm=null;render()}
 else if(t.id==='odate'&&validKey(t.value)&&S.mone){const v=num($('#ov').value),ex=S.m[t.value]&&Number.isFinite(S.m[t.value][S.mone.k]);S.mone={k:S.mone.k,d:t.value,draft:ex?null:v};S.confirm=null;render()}
+else if(t.id==='rtime'&&/^\d{2}:\d{2}$/.test(t.value)&&S.rem&&S.rem.enabled&&S.pushHere){remChange(t.value)}
 else if(t.id==='mdate'&&validKey(t.value)){S.mdraft=readM();S.mform=t.value;S.confirm=null;render()}
 else if(t.id==='imp'&&t.files&&t.files[0]){const f=t.files[0];if(f.size>5e6){toast('Fichier trop gros');return}new Promise((ok,ko)=>{const fr=new FileReader();fr.onload=()=>ok(String(fr.result||''));fr.onerror=ko;fr.readAsText(f)}).then(importText).catch(()=>toast('Lecture du fichier impossible'))}});
 document.addEventListener('input',e=>{document.querySelectorAll('.err').forEach(x=>x.textContent='');if(e.target.removeAttribute)e.target.removeAttribute('aria-invalid')});
 window.addEventListener('hashchange',()=>{S.view=viewFromHash();S.confirm=null;if(S.view!=='pesee'){S.edit=null;S.draft=null}if(S.view!=='mesures'){S.mform=null;S.mdet=null;S.mone=null}render();window.scrollTo(0,0)});
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){syncNow(false);if(S.view==='accueil')render()}});
-window.addEventListener('online',()=>syncNow(false));
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){syncNow();if(S.view==='accueil')render()}});
+window.addEventListener('online',()=>syncNow());
 
 /* ---------- Démarrage ---------- */
-applyData(lsGet(KEY,{}));
+if(HAS_CFG){if(AUTH){applyData(lsGet(dataKey(),{}));S.loading=S.updatedAt===0}}else applyData(lsGet(KEY,{}));
 render();
-syncNow(false);
+syncNow();
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
