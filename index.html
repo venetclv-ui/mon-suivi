@@ -111,6 +111,7 @@ input[type=date].t{display:block;line-height:46px}
 .body .pa{fill:var(--bord);font-size:14px;font-weight:700}
 .body .pd{font-size:13px;font-weight:700}
 .body .pd.dn{fill:var(--good)}.body .pd.up{fill:var(--gain)}.body .pd.nz{fill:var(--mut)}
+.days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}.days button{aspect-ratio:1;min-height:40px;border-radius:50%;border:0;background:var(--blue2);color:var(--ink);font:inherit;font-weight:800;font-size:16px;cursor:pointer}.days button.on{background:var(--bord);color:var(--onbord)}
 .sync-ok{color:var(--good)}.sync-err{color:var(--gain)}
 .empty-st{text-align:center;padding:40px 10px}
 nav.tabs{position:sticky;bottom:0;z-index:3;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--card);border-radius:22px 22px 0 0;padding-bottom:env(safe-area-inset-bottom)}
@@ -217,47 +218,68 @@ const j=await r.json(),f=j.fields||{};readRem(f);let d=null;try{d=JSON.parse((f.
 if(!d)return null;d.updatedAt=Number(f.updatedAt&&f.updatedAt.integerValue)||Number(d.updatedAt)||0;return d}
 async function push(){const s=snapshot();const r=await fetch(docUrl()+'?updateMask.fieldPaths=data&updateMask.fieldPaths=updatedAt',{method:'PATCH',headers:{Authorization:'Bearer '+await idToken(),'Content-Type':'application/json'},body:JSON.stringify({fields:{data:{stringValue:JSON.stringify(s)},updatedAt:{integerValue:String(s.updatedAt)}}})});
 if(!r.ok){const j=await r.json().catch(()=>({}));const e=new Error((j.error&&j.error.message)||('push '+r.status));e.code=r.status===403?'RULES':r.status===404?'NODB':'HTTP';throw e}}
-/* ---------- Rappel quotidien (notifications) ---------- */
+/* ---------- Rappel de pesée (notifications) ---------- */
 const PUSH_KEY=window.PUSH_PUBLIC_KEY||'';
+const DEF_TITLE='Pesée du jour ⚖️',DEF_BODY='Un petit passage sur la balance ? Ça prend 10 secondes.';
+const DAYS=[['1','L','lundi'],['2','M','mardi'],['3','M','mercredi'],['4','J','jeudi'],['5','V','vendredi'],['6','S','samedi'],['7','D','dimanche']];
 const pushSupported=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
 function readRem(f){const m=f&&f.reminder&&f.reminder.mapValue&&f.reminder.mapValue.fields;const g=k=>m&&m[k]&&m[k].stringValue||'';
-S.rem=m?{enabled:!!(m.enabled&&m.enabled.booleanValue),time:g('time')||'07:30',tz:g('tz'),endpoint:g('endpoint'),lastSent:g('lastSent')}:null}
+S.rem=m?{enabled:!!(m.enabled&&m.enabled.booleanValue),time:g('time')||'07:30',days:g('days')||'1,2,3,4,5,6,7',title:g('title'),body:g('body'),tz:g('tz'),endpoint:g('endpoint'),lastSent:g('lastSent')}:null}
 async function saveRem(o){const fields={};for(const[k,v]of Object.entries(o))fields[k]=typeof v==='boolean'?{booleanValue:v}:{stringValue:String(v)};
 const r=await fetch(docUrl()+'?updateMask.fieldPaths=reminder',{method:'PATCH',headers:{Authorization:'Bearer '+await idToken(),'Content-Type':'application/json'},body:JSON.stringify({fields:{reminder:{mapValue:{fields}}}})});
 if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error((j.error&&j.error.message)||('HTTP '+r.status))}}
 function keyBytes(b64){const p='='.repeat((4-b64.length%4)%4),raw=atob((b64+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(raw,c=>c.charCodeAt(0))}
 async function checkPushHere(){S.pushHere=false;try{if(!pushSupported())return;const reg=await navigator.serviceWorker.getRegistration();const sub=reg&&await reg.pushManager.getSubscription();S.pushHere=!!(sub&&S.rem&&S.rem.endpoint===sub.endpoint)}catch(e){}}
-function nowHM(){const d=new Date();return pad(d.getHours())+':'+pad(d.getMinutes())}
-async function remEnable(time,b){
+const nowHM=()=>{const d=new Date();return pad(d.getHours())+':'+pad(d.getMinutes())};
+const isoDay=()=>String(((new Date().getDay()+6)%7)+1);
+/* Ne pas envoyer tout de suite si l'heure est déjà passée aujourd'hui (jour prévu) */
+const skipToday=(time,days)=>days.split(',').includes(isoDay())&&nowHM()>=time?today():'';
+function readRemForm(){const time=($('#rtime')||{}).value||'07:30';
+const days=[...document.querySelectorAll('[data-act=rday].on')].map(b=>b.dataset.d).join(',');
+const title=(($('#rtitle')||{}).value||'').trim().slice(0,60),body=(($('#rbody')||{}).value||'').trim().slice(0,140);
+if(!/^\d{2}:\d{2}$/.test(time)){err('#rerr','Choisis une heure');return null}
+if(!days){err('#rerr','Choisis au moins un jour');return null}
+return{time,days,title,body}}
+function freqText(days){const d=days.split(',');if(d.length===7)return 'tous les jours';const names=DAYS.filter(x=>d.includes(x[0])).map(x=>x[2]);
+return d.length===1?'chaque '+names[0]:'le '+names.slice(0,-1).join(', ')+' et le '+names[names.length-1]}
+async function subInfo(){const reg=await navigator.serviceWorker.ready;let sub=await reg.pushManager.getSubscription();
+if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:keyBytes(PUSH_KEY)});return sub.toJSON()}
+async function remEnable(f,b){
 if(!PUSH_KEY){err('#rerr','Clé de notification manquante (notifications-config.js).');return}
-if(!pushSupported()){err('#rerr',standalone()?'Cet iPhone ne permet pas les notifications (iOS 16.4 minimum).':"Ouvre l'app depuis son icône sur l'écran d'accueil pour activer les rappels.");return}
+if(!pushSupported()){err('#rerr',standalone()?'Cet iPhone ne permet pas les notifications (iOS 16.4 minimum).':"Ouvre l'app depuis son icône sur l'écran d'accueil pour activer le rappel.");return}
 b.setAttribute('aria-busy','true');
 try{const perm=await Notification.requestPermission();
 if(perm!=='granted'){b.removeAttribute('aria-busy');err('#rerr','Notifications refusées. Réactive-les dans Réglages > Notifications > Mon suivi.');return}
-const reg=await navigator.serviceWorker.ready;let sub=await reg.pushManager.getSubscription();
-if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:keyBytes(PUSH_KEY)});
-const j=sub.toJSON(),tz=Intl.DateTimeFormat().resolvedOptions().timeZone||'Europe/Paris';
-const rem={enabled:true,time,tz,endpoint:j.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth,lastSent:nowHM()>=time?today():''};
-await saveRem(rem);S.rem={enabled:true,time,tz,endpoint:j.endpoint,lastSent:rem.lastSent};S.pushHere=true;
-toast('Rappel activé à '+time.replace(':',' h '));render()}
+const j=await subInfo(),tz=Intl.DateTimeFormat().resolvedOptions().timeZone||'Europe/Paris';
+const o={enabled:true,...f,tz,endpoint:j.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth,lastSent:skipToday(f.time,f.days)};
+await saveRem(o);S.rem={enabled:true,...f,tz,endpoint:j.endpoint,lastSent:o.lastSent};S.pushHere=true;
+toast('Rappel activé '+freqText(f.days));render()}
 catch(e){b.removeAttribute('aria-busy');err('#rerr',e instanceof TypeError?'Pas de connexion internet.':"Activation impossible : "+(e.message||e))}}
-async function remChange(time){if(!S.rem||!S.pushHere)return;const cur=nowHM();try{await remFull({time,lastSent:cur>=time?today():(S.rem.lastSent===today()&&cur<time?'':S.rem.lastSent||'')});toast('Rappel déplacé à '+time.replace(':',' h '));render()}catch(e){err('#rerr',e instanceof TypeError?'Pas de connexion internet.':'Modification impossible : '+(e.message||e))}}
-async function remFull(changes){const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();if(!sub)throw new Error('abonnement absent');const j=sub.toJSON();
-const o={enabled:true,time:S.rem.time,tz:Intl.DateTimeFormat().resolvedOptions().timeZone||S.rem.tz||'Europe/Paris',endpoint:j.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth,lastSent:S.rem.lastSent||'',...changes};
-await saveRem(o);S.rem={enabled:o.enabled,time:o.time,tz:o.tz,endpoint:o.endpoint,lastSent:o.lastSent}}
-async function remDisable(){try{await saveRem({enabled:false,time:(S.rem&&S.rem.time)||'07:30',tz:(S.rem&&S.rem.tz)||'',endpoint:'',p256dh:'',auth:'',lastSent:''});
+async function remUpdate(f,b){b.setAttribute('aria-busy','true');
+try{const j=await subInfo(),tz=Intl.DateTimeFormat().resolvedOptions().timeZone||S.rem.tz||'Europe/Paris';
+const o={enabled:true,...f,tz,endpoint:j.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth,lastSent:S.rem.lastSent===today()?today():skipToday(f.time,f.days)};
+await saveRem(o);S.rem={enabled:true,...f,tz,endpoint:j.endpoint,lastSent:o.lastSent};toast('Rappel mis à jour');render()}
+catch(e){b.removeAttribute('aria-busy');err('#rerr',e instanceof TypeError?'Pas de connexion internet.':'Modification impossible : '+(e.message||e))}}
+async function remDisable(){const R=S.rem||{};try{await saveRem({enabled:false,time:R.time||'07:30',days:R.days||'1',title:R.title||'',body:R.body||'',tz:R.tz||'',endpoint:'',p256dh:'',auth:'',lastSent:''});
 try{const reg=await navigator.serviceWorker.getRegistration(),sub=reg&&await reg.pushManager.getSubscription();if(sub)await sub.unsubscribe()}catch(e){}
-S.rem={enabled:false,time:(S.rem&&S.rem.time)||'07:30',tz:'',endpoint:'',lastSent:''};S.pushHere=false;toast('Rappel désactivé');render()}
+S.rem={...R,enabled:false,endpoint:'',lastSent:''};S.pushHere=false;toast('Rappel désactivé');render()}
 catch(e){err('#rerr',e instanceof TypeError?'Pas de connexion internet.':'Désactivation impossible : '+(e.message||e))}}
 function remSection(){if(!HAS_CFG||!AUTH)return '';const R=S.rem,on=R&&R.enabled&&S.pushHere,elsewhere=R&&R.enabled&&!S.pushHere&&R.endpoint;
-const t=(R&&R.time)||'07:30';
-return `<h2>Rappel quotidien</h2>
-<div class="card">${on?`<p><b>Actif tous les jours à ${t.replace(':',' h ')}</b></p><p class="note" style="margin-top:4px">Pas de rappel les jours où tu t'es déjà pesé. Toucher la notification ouvre directement la pesée.</p>`
+const t=(R&&R.time)||'07:30',days=((R&&R.days)||'1').split(','),ti=(R&&R.title)||'',bo=(R&&R.body)||'';
+return `<h2>Rappel de pesée</h2>
+<div class="card">${on?`<p><b>Actif ${freqText(days.join(','))} à ${t.replace(':',' h ')}</b></p><p class="note" style="margin-top:4px">Pas de rappel si tu t'es déjà pesé ce jour-là. Toucher la notification ouvre directement la pesée.</p>`
 :elsewhere?`<p><b>Actif sur un autre appareil</b></p><p class="note" style="margin-top:4px">Le rappel est envoyé au dernier iPhone où tu l'as activé. Active-le ici pour le recevoir sur ce téléphone.</p>`
-:`<p class="note">Reçois une notification chaque jour pour penser à te peser. Elle ne s'envoie pas si tu t'es déjà pesé.</p>`}
-<label class="f" for="rtime">Heure du rappel</label><input class="t" type="time" id="rtime" value="${t}">
+:`<p class="note">Reçois une notification pour penser à te peser, chaque semaine ou plus souvent. Elle ne s'envoie pas si tu t'es déjà pesé ce jour-là.</p>`}
+<label class="f">Jours</label>
+<div class="days" role="group" aria-label="Jours du rappel">${DAYS.map(([d,l,n])=>`<button type="button" data-act="rday" data-d="${d}" class="${days.includes(d)?'on':''}" aria-pressed="${days.includes(d)}" aria-label="${n}">${l}</button>`).join('')}</div>
+<p class="note" style="margin-top:6px">Un seul jour pour un rappel hebdomadaire.</p>
+<label class="f" for="rtime">Heure</label><input class="t" type="time" id="rtime" value="${t}">
+<label class="f" for="rtitle">Titre de la notification</label><input class="t" id="rtitle" maxlength="60" placeholder="${esc(DEF_TITLE)}" value="${esc(ti)}">
+<label class="f" for="rbody">Message</label><input class="t" id="rbody" maxlength="140" placeholder="${esc(DEF_BODY)}" value="${esc(bo)}">
+<p class="note" style="margin-top:6px">Laisse vide pour garder le texte proposé.</p>
 <p class="err" id="rerr"></p>
-${on?`<div class="btns"><button class="btn ghost" data-act="rtest">Tester</button><button class="btn ghost" data-act="roff">Désactiver</button></div>`:`<button class="btn" data-act="ron">Activer le rappel</button>`}
+${on?`<button class="btn" data-act="rsave">Enregistrer les modifications</button><div class="btns"><button class="btn ghost" data-act="rtest">Aperçu</button><button class="btn ghost" data-act="roff">Désactiver</button></div>`
+:`<button class="btn" data-act="ron">Activer le rappel</button><button class="btn ghost" data-act="rtest">Aperçu</button>`}
 </div>`}
 let syncing=false,again=false,syncT=null;
 function scheduleSync(){if(!HAS_CFG||!AUTH)return;clearTimeout(syncT);syncT=setTimeout(()=>syncNow(),1500)}
@@ -580,9 +602,13 @@ else if(a==='obgo'){const p=readProfile('#osex',['#oh','#ow','#og'],'#oerr');if(
 else if(a==='alogin'||a==='asignup'||a==='areset'){doAuth(a,b)}
 else if(a==='async'){syncNow()}
 else if(a==='retry'){S.loading=true;S.loadErr=false;render();syncNow()}
-else if(a==='ron'){const t=($('#rtime')||{}).value||'07:30';if(!/^\d{2}:\d{2}$/.test(t)){err('#rerr','Choisis une heure');return}remEnable(t,b)}
+else if(a==='rday'){const on=!b.classList.contains('on');b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));err('#rerr','')}
+else if(a==='ron'){const f=readRemForm();if(f)remEnable(f,b)}
+else if(a==='rsave'){const f=readRemForm();if(f)remUpdate(f,b)}
 else if(a==='roff'){remDisable()}
-else if(a==='rtest'){navigator.serviceWorker.ready.then(reg=>reg.showNotification('Pesée du jour ⚖️',{body:'Voici à quoi ressemblera ton rappel.',icon:'icon-192.png',tag:'rappel-test',data:{url:'./#pesee'}})).then(()=>toast('Notification de test affichée')).catch(()=>err('#rerr','Test impossible sur cet appareil'))}
+else if(a==='rtest'){if(!pushSupported()||Notification.permission!=='granted'){err('#rerr',"L'aperçu s'affiche une fois les notifications autorisées (touche « Activer le rappel »).");return}
+const ti=(($('#rtitle')||{}).value||'').trim()||DEF_TITLE,bo=(($('#rbody')||{}).value||'').trim()||DEF_BODY;
+navigator.serviceWorker.ready.then(reg=>reg.showNotification(ti,{body:bo,icon:'icon-192.png',tag:'rappel-test',data:{url:'./#pesee'}})).then(()=>toast('Aperçu affiché')).catch(()=>err('#rerr','Aperçu impossible sur cet appareil'))}
 else if(a==='alogout'){if(S.view==='profil'&&S.profile&&S.confirm!=='out'){S.confirm='out';render();return}if(S.pushHere&&navigator.serviceWorker)navigator.serviceWorker.getRegistration().then(r=>r&&r.pushManager.getSubscription()).then(x=>x&&x.unsubscribe()).catch(()=>{});AUTH=null;saveAuth();clearData();resetSub();S.loadErr=false;S.rem=null;S.pushHere=false;S.sync={state:'idle',at:0};toast('Déconnecté');render();window.scrollTo(0,0)}
 else if(a==='exjson'){shareFile('suivi-minceur-'+today()+'.json',JSON.stringify(snapshot(),null,1),'application/json').then(ok=>{if(ok){PREFS.lastExport=Date.now();lsSet(PKEY,PREFS);if(S.view==='profil')render()}})}
 else if(a==='excsv'){shareFile('suivi-minceur-'+today()+'.csv',csv(),'text/csv')}
@@ -592,7 +618,6 @@ document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.tar
 document.addEventListener('change',e=>{const t=e.target;
 if(t.id==='wdate'&&validKey(t.value)){const v=num($('#wv').value);S.edit=t.value;S.draft=t.value in S.w?null:v;S.confirm=null;render()}
 else if(t.id==='odate'&&validKey(t.value)&&S.mone){const v=num($('#ov').value),ex=S.m[t.value]&&Number.isFinite(S.m[t.value][S.mone.k]);S.mone={k:S.mone.k,d:t.value,draft:ex?null:v};S.confirm=null;render()}
-else if(t.id==='rtime'&&/^\d{2}:\d{2}$/.test(t.value)&&S.rem&&S.rem.enabled&&S.pushHere){remChange(t.value)}
 else if(t.id==='mdate'&&validKey(t.value)){S.mdraft=readM();S.mform=t.value;S.confirm=null;render()}
 else if(t.id==='imp'&&t.files&&t.files[0]){const f=t.files[0];if(f.size>5e6){toast('Fichier trop gros');return}new Promise((ok,ko)=>{const fr=new FileReader();fr.onload=()=>ok(String(fr.result||''));fr.onerror=ko;fr.readAsText(f)}).then(importText).catch(()=>toast('Lecture du fichier impossible'))}});
 document.addEventListener('input',e=>{document.querySelectorAll('.err').forEach(x=>x.textContent='');if(e.target.removeAttribute)e.target.removeAttribute('aria-invalid')});
