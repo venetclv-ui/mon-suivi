@@ -1,0 +1,37 @@
+name: Rappels de pesée
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'   # toutes les 15 minutes (GitHub peut prendre un peu de retard)
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "Envoyer une notification de test maintenant (oui/non)"
+        required: false
+        default: "non"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rappels
+  cancel-in-progress: false
+
+jobs:
+  envoyer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Installer l'outil d'envoi
+        run: npm install --no-save --no-audit --no-fund web-push@3.6.7
+      - name: Envoyer les rappels
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          FORCE: ${{ github.event.inputs.test == 'oui' && '1' || '0' }}
+        run: node scripts/rappels.mjs
